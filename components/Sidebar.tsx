@@ -51,6 +51,9 @@ export const SIDEBAR_ITEMS: SidebarItem[] = [
   // reliée : la page n'a rien à faire dans un back-office à distance.
   { href: '/labels',       label: 'Étiquettes',           icon: 'print',        group: 'Catalogue',perm: 'products.read', appOnly: true },
   { href: '/categories',   label: 'Catégories',           icon: 'categories',   group: 'Catalogue',perm: 'products.read' },
+  // Imprimée depuis un ordinateur relié à une imprimante classique (pas le
+  // poste de caisse) : outil de back-office, pas un geste de caisse.
+  { href: '/price-signs',  label: 'Affiches prix',        icon: 'print',        group: 'Catalogue',perm: 'products.read', boOnly: true },
   { href: '/suppliers',    label: 'Fournisseurs',         icon: 'truck',        group: 'Catalogue',perm: 'products.read' },
   { href: '/stock',        label: 'Stock',                icon: 'stock',        group: 'Catalogue',perm: 'products.read' },
   { href: '/stock/transfer', label: 'Transfert stock',    icon: 'transfer',     group: 'Catalogue',perm: 'stock.adjust' },
