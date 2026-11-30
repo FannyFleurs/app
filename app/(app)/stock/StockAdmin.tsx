@@ -145,7 +145,13 @@ export default function StockAdmin({ canAdjust, stores, lockedStoreId }: { canAd
           })));
       }
     } else {
-      const r = await fetch(`/api/stock/levels${qs}`);
+      // « Stock à 0 » doit aussi proposer les articles suivis jamais comptés
+      // pour cette boutique (aucune ligne stock_levels du tout) — sans ça,
+      // ils restent invisibles de cet écran et donc jamais archivables, tout
+      // en continuant de s'afficher en caisse. La vue normale (« Visualiser
+      // stock ») n'affiche, elle, que ce qui a réellement une ligne.
+      const extra = section === 'zero' ? '&include_never_counted=1' : '';
+      const r = await fetch(`/api/stock/levels${qs}${extra}`);
       if (r.ok) setLevels((await r.json()).levels);
       setSelection(new Set());
     }
