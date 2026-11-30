@@ -14,6 +14,7 @@ import { STOCK_TRACKED_SQL } from '@/lib/services/stock-tracking';
  */
 
 const migration = readFileSync('migrations/0066_track_stock_explicit.sql', 'utf8');
+const followup = readFileSync('migrations/0103_track_stock_backfill_followup.sql', 'utf8');
 
 describe('Suivi du stock', () => {
   it('repose sur la case de la fiche, pas sur une heuristique', () => {
@@ -54,4 +55,28 @@ describe('Suivi du stock', () => {
     // La liste doit renvoyer la colonne, sinon la case s'ouvre toujours vide.
     expect(readFileSync('app/api/products/route.ts', 'utf8')).toMatch(/p\.track_stock,/);
   });
+
+  it(
+    'un NOUVEL article suit son stock par défaut (case cochée) — bug réel : tout article créé ' +
+    'après le 11/08/2026 (migration 0066) héritait du défaut colonne à FALSE, jamais coché par ' +
+    'personne, donc jamais décompté à la vente malgré un code-barres',
+    () => {
+      const form = readFileSync('app/(app)/products/ProductFormModal.tsx', 'utf8');
+      expect(form).toMatch(/track_stock: product\?\.track_stock \?\? !product/);
+    },
+  );
+
+  it(
+    'rattrape (0103) les articles créés après 0066 qui ont hérité du défaut FALSE : même règle, ' +
+    'jamais l\'inverse (ne désactive jamais une case déjà cochée par le commerçant)',
+    () => {
+      expect(followup).toMatch(/SET track_stock = TRUE/);
+      expect(followup).toMatch(/WHERE p\.track_stock = FALSE/);
+      expect(followup).toMatch(/barcode IS NOT NULL/);
+      expect(followup).toMatch(/<> 'livraison'/);
+      expect(followup).toMatch(/stock_levels[\s\S]{0,120}quantity <> 0/);
+      // Jamais de UPDATE qui mettrait track_stock à FALSE.
+      expect(followup).not.toMatch(/SET track_stock = FALSE/);
+    },
+  );
 });

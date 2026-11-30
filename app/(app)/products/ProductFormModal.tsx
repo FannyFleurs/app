@@ -156,7 +156,12 @@ export default function ProductFormModal({
     transport_cost_ht: product?.transport_cost_ht != null ? String(product.transport_cost_ht) : '',
     sale_coef: initialCoef > 0 ? String(round2(initialCoef)) : '',
     price_is_free: product?.price_is_free ?? false,
-    track_stock: product?.track_stock ?? false,
+    // Par défaut activé pour un NOUVEL article (la plupart des articles d'un
+    // commerce physique ont un stock à suivre) ; jamais modifié pour un
+    // article existant, qui garde le choix déjà fait sur sa fiche — voir
+    // migrations/0066 et 0103_track_stock_backfill.sql pour la correction
+    // des articles créés avant ce changement de défaut.
+    track_stock: product?.track_stock ?? !product,
     tax_rate_id: product?.tax_rate_id ?? (defaultTax?.id ?? ''),
     category_id: product?.category_id ?? '',
     supplier_id: product?.supplier_id ?? '',
