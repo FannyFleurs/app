@@ -85,6 +85,13 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Doublon potentiel détecté à la création (téléphone identique ou nom
+  // proche d'une fiche existante) — voir submit(). null = pas encore
+  // vérifié / aucun trouvé ; un tableau non vide affiche le panneau d'alerte
+  // à la place du formulaire, le temps que l'utilisateur choisisse.
+  const [duplicates, setDuplicates] = useState<Array<{
+    id: string; display_name: string | null; phone: string | null; email: string | null;
+  }> | null>(null);
 
   const isPro = type !== 'particulier';
 
@@ -102,7 +109,7 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
     });
   }, [type]);
 
-  async function submit() {
+  async function submit(opts?: { skipDuplicateCheck?: boolean }) {
     // Validation côté UI : un client doit au minimum avoir une identité
     // (nom + prénom pour un particulier, raison sociale pour les autres).
     // Le téléphone reste utile (rappel, carte cadeau, compte client) mais
@@ -112,6 +119,27 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
     } else {
       if (!firstName.trim() || !lastName.trim()) {
         setError('Prénom et nom obligatoires.'); return;
+      }
+    }
+
+    // Doublon potentiel : uniquement à la CRÉATION d'une vraie fiche — pas en
+    // modification (le client existe déjà, par définition), pas en mode
+    // école (rien n'est jamais enregistré). Un seul aller-retour réseau,
+    // avant d'écrire quoi que ce soit ; l'utilisateur confirme explicitement
+    // (« Créer quand même ») pour le contourner.
+    if (!customer && !localOnly && !opts?.skipDuplicateCheck) {
+      const name = (isPro ? companyName : `${firstName} ${lastName}`).trim();
+      const qp = new URLSearchParams();
+      if (name) qp.set('name', name);
+      if (phone.trim()) qp.set('phone', phone.trim());
+      if (qp.toString()) {
+        setSaving(true); setError(null);
+        const dupRes = await fetch(`/api/customers/duplicates?${qp.toString()}`);
+        setSaving(false);
+        if (dupRes.ok) {
+          const found = ((await dupRes.json()).customers ?? []) as NonNullable<typeof duplicates>;
+          if (found.length > 0) { setDuplicates(found); return; }
+        }
       }
     }
 
@@ -174,6 +202,45 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
           <button onClick={onClose} className="text-ink-soft hover:text-ink">✕</button>
         </div>
 
+        {duplicates && duplicates.length > 0 ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-warning/10 px-4 py-3 text-sm">
+              <p className="font-medium text-warning">⚠ Ce client existe peut-être déjà</p>
+              <p className="mt-1 text-ink-soft">
+                Même téléphone ou nom proche d&apos;une fiche existante. Sélectionnez-la si c&apos;est
+                la même personne, pour ne pas créer de doublon — ou continuez si c&apos;est bien
+                quelqu&apos;un d&apos;autre.
+              </p>
+            </div>
+            <div className="space-y-2">
+              {duplicates.map((d) => (
+                <div key={d.id} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{d.display_name ?? '—'}</div>
+                    <div className="text-xs text-ink-soft truncate">
+                      {[d.phone, d.email].filter(Boolean).join(' · ') || '—'}
+                    </div>
+                  </div>
+                  <button className="btn-primary shrink-0 text-sm whitespace-nowrap" onClick={() => onSaved(d.id)}>
+                    Sélectionner cette fiche
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button className="btn-ghost text-sm" onClick={() => setDuplicates(null)}>
+                ← Modifier les informations
+              </button>
+              <button
+                className="btn-soft text-sm"
+                onClick={() => { setDuplicates(null); void submit({ skipDuplicateCheck: true }); }}
+              >
+                Créer quand même une nouvelle fiche
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Type */}
         <div className="flex gap-1 mb-4 flex-wrap">
           {TYPE_OPTIONS.map((opt) => (
@@ -365,6 +432,8 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
             {saving ? 'Enregistrement…' : (customer ? 'Enregistrer' : 'Créer le client')}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
