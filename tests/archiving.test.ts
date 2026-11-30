@@ -29,7 +29,7 @@ const LIGNES = [
 ];
 
 describe('Stock à 0', () => {
-  it('ne retient que les lignes réellement à zéro', () => {
+  it('ne retient que les lignes épuisées (stock ≤ 0)', () => {
     expect(zeroStockRows(LIGNES, 'all').map((l) => l.product_name))
       .toEqual(['Bouquet rond', 'Monstera', 'Carte message']);
   });
@@ -37,8 +37,16 @@ describe('Stock à 0', () => {
   it('lit le zéro sur la quantité, quelle que soit son écriture', () => {
     // La colonne est un NUMERIC sérialisé : « 0 », « 0.000 »… même chose.
     expect(zeroStockRows([ligne('x', 'X', '0.0000', 'c1')], 'all')).toHaveLength(1);
-    expect(zeroStockRows([ligne('x', 'X', '-2.000', 'c1')], 'all')).toHaveLength(0);
   });
+
+  it(
+    'inclut aussi un stock NÉGATIF (vendu au-delà de ce que le système croyait avoir) — ' +
+    'bug réel : exclu auparavant, ces articles restaient invisibles de l\'archivage en masse ' +
+    'et continuaient à s\'afficher en caisse malgré un rayon vide',
+    () => {
+      expect(zeroStockRows([ligne('x', 'X', '-2.000', 'c1')], 'all')).toHaveLength(1);
+    },
+  );
 
   it('filtre par catégorie, sans catégorie comprise', () => {
     expect(zeroStockRows(LIGNES, 'c1').map((l) => l.product_name)).toEqual(['Bouquet rond']);

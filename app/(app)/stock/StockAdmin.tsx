@@ -43,16 +43,21 @@ interface ArchivedProduct {
 }
 
 /**
- * Lignes à zéro pour la boutique affichée, éventuellement restreintes à une
- * catégorie.
+ * Lignes épuisées (stock ≤ 0) pour la boutique affichée, éventuellement
+ * restreintes à une catégorie.
  *
  * Le zéro se lit sur la quantité, pas sur l'absence de ligne : un article
  * jamais entré en stock n'a pas de ligne du tout et n'a rien à faire ici — on
- * ne propose d'archiver que ce qui a réellement été écoulé.
+ * ne propose d'archiver que ce qui a réellement été écoulé. Un stock NÉGATIF
+ * (vendu au-delà de ce que le système croyait avoir) compte aussi : c'est
+ * écoulé plus sûrement qu'à zéro pile. L'exclure (ancien comportement, stock
+ * STRICTEMENT à 0) rendait ces articles invisibles de l'outil d'archivage en
+ * masse — ils restaient donc actifs en caisse indéfiniment, malgré un rayon
+ * réellement vide.
  */
 export function zeroStockRows(levels: StockLevel[], categoryId: string): StockLevel[] {
   return levels.filter((l) => {
-    if (Number(l.quantity) !== 0) return false;
+    if (Number(l.quantity) > 0) return false;
     if (categoryId === 'all') return true;
     if (categoryId === 'none') return !l.category_id;
     return l.category_id === categoryId;
