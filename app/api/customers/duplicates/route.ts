@@ -4,11 +4,19 @@ import { requirePermission } from '@/lib/auth/guards';
 
 /**
  * Détection de doublon à la CRÉATION d'une fiche client : téléphone
- * identique (normalisé, comparaison stricte) OU nom complet (ou raison
- * sociale) identique ou proche (accents/casse ignorés, fautes de frappe
- * tolérées via pg_trgm) — chaque indice suffit seul, voir
- * CustomerFormModal.tsx. Lecture seule, jamais bloquante : à l'appelant de
- * proposer la fiche existante plutôt que d'empêcher la création.
+ * identique (normalisé, comparaison stricte) OU nom identique/proche
+ * (accents/casse ignorés, fautes de frappe tolérées via pg_trgm) — chaque
+ * indice suffit seul, voir CustomerFormModal.tsx. Lecture seule, jamais
+ * bloquante : à l'appelant de proposer la fiche existante plutôt que
+ * d'empêcher la création.
+ *
+ * Prénom et nom sont comparés SÉPARÉMENT (chacun doit dépasser le seuil),
+ * jamais en un seul bloc « prénom nom » : deux personnes qui partagent
+ * juste le nom de famille (ex. « Pierre Machin » / « Paul Machin ») ne
+ * doivent PAS se déclencher l'une l'autre — seule la comparaison prénom
+ * contre prénom ET nom contre nom, indépendamment, écarte ce cas (leurs
+ * prénoms, eux, n'ont rien de commun) sans perdre la tolérance aux fautes
+ * de frappe sur chacun (« Dupont » retrouve « Dupond »).
  */
 const NAME_SIMILARITY_THRESHOLD = 0.4;
 
@@ -17,7 +25,9 @@ export async function GET(req: Request) {
   if ('response' in g) return g.response;
 
   const url = new URL(req.url);
-  const fullName = (url.searchParams.get('name') ?? '').trim();
+  const firstName = (url.searchParams.get('first_name') ?? '').trim();
+  const lastName = (url.searchParams.get('last_name') ?? '').trim();
+  const companyName = (url.searchParams.get('company_name') ?? '').trim();
   const phoneDigits = (url.searchParams.get('phone') ?? '').replace(/[^0-9]/g, '');
 
   const params: unknown[] = [g.user.organizationId];
@@ -29,14 +39,22 @@ export async function GET(req: Request) {
     params.push(phoneDigits);
     conds.push(`regexp_replace(COALESCE(phone,''), '[^0-9]', '', 'g') = $${params.length}`);
   }
-  if (fullName) {
-    params.push(fullName);
+  if (companyName) {
+    params.push(companyName);
     const idx = params.length;
     params.push(NAME_SIMILARITY_THRESHOLD);
+    conds.push(`similarity(unaccent(lower(COALESCE(company_name,''))), unaccent(lower($${idx}))) > $${params.length}`);
+  }
+  if (firstName && lastName) {
+    params.push(firstName);
+    const idxFirst = params.length;
+    params.push(lastName);
+    const idxLast = params.length;
+    params.push(NAME_SIMILARITY_THRESHOLD);
     const idxThreshold = params.length;
-    conds.push(`similarity(unaccent(lower(COALESCE(company_name,''))), unaccent(lower($${idx}))) > $${idxThreshold}`);
     conds.push(
-      `similarity(unaccent(lower(TRIM(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')))), unaccent(lower($${idx}))) > $${idxThreshold}`,
+      `(similarity(unaccent(lower(COALESCE(first_name,''))), unaccent(lower($${idxFirst}))) > $${idxThreshold}
+        AND similarity(unaccent(lower(COALESCE(last_name,''))), unaccent(lower($${idxLast}))) > $${idxThreshold})`,
     );
   }
   if (conds.length === 0) return NextResponse.json({ customers: [] });

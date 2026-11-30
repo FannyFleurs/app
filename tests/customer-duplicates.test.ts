@@ -5,10 +5,10 @@ import { query, pool } from '@/lib/db/client';
 
 /**
  * Détection de doublon à la création d'une fiche client (CustomerFormModal) :
- * téléphone identique OU nom (ou raison sociale) identique/proche à une
- * fiche existante — chaque indice suffit seul. Intégration contre une VRAIE
- * base Postgres (unaccent() et pg_trgm/similarity() sont des extensions
- * Postgres, pas testables par un mock).
+ * téléphone identique OU nom (prénom+nom, ou raison sociale) identique/proche
+ * à une fiche existante — chaque indice suffit seul. Intégration contre une
+ * VRAIE base Postgres (unaccent() et pg_trgm/similarity() sont des
+ * extensions Postgres, pas testables par un mock).
  */
 const hasDb = !!process.env.DATABASE_URL;
 
@@ -22,6 +22,7 @@ describe.skipIf(!hasDb)('GET /api/customers/duplicates', () => {
   let organizationId: string;
   let janeId: string;
   let archivedId: string;
+  let pierreMachinId: string;
 
   beforeAll(async () => {
     const org = await query<{ id: string }>(
@@ -58,6 +59,12 @@ describe.skipIf(!hasDb)('GET /api/customers/duplicates', () => {
       [organizationId],
     );
     archivedId = archived.rows[0]!.id;
+    const pierreMachin = await query<{ id: string }>(
+      `INSERT INTO customers (organization_id, type, first_name, last_name, phone)
+       VALUES ($1, 'particulier', 'Pierre', 'Machin', '09 11 22 33 44') RETURNING id`,
+      [organizationId],
+    );
+    pierreMachinId = pierreMachin.rows[0]!.id;
   });
 
   afterAll(async () => { await pool.end(); });
@@ -70,32 +77,42 @@ describe.skipIf(!hasDb)('GET /api/customers/duplicates', () => {
   }
 
   it('téléphone identique (format différent : espaces) retrouve la fiche, même avec un nom totalement différent', async () => {
-    const r = await dup({ phone: '0612345678', name: 'Quelqu\'un Dautre' });
+    const r = await dup({ phone: '0612345678', first_name: 'Quelqu\'un', last_name: 'Dautre' });
     expect(r.some((c) => c.id === janeId)).toBe(true);
   });
 
-  it('nom exact (accents/casse ignorés), sans téléphone, retrouve la fiche', async () => {
-    const r = await dup({ name: 'elodie lefevre' });
+  it('prénom+nom exact (accents/casse ignorés), sans téléphone, retrouve la fiche', async () => {
+    const r = await dup({ first_name: 'elodie', last_name: 'lefevre' });
     expect(r.some((c) => c.display_name === 'Élodie Lefèvre')).toBe(true);
   });
 
-  it('nom avec une faute de frappe (proche) retrouve quand même la fiche', async () => {
-    const r = await dup({ name: 'Jean Dupond' }); // Dupont -> Dupond
+  it('nom de famille avec une faute de frappe (proche) retrouve quand même la fiche', async () => {
+    const r = await dup({ first_name: 'Jean', last_name: 'Dupond' }); // Dupont -> Dupond
     expect(r.some((c) => c.id === janeId)).toBe(true);
   });
 
   it('raison sociale proche retrouve une fiche professionnelle', async () => {
-    const r = await dup({ name: 'Fleur du Marche' }); // sans accent, sans "s", faute
+    const r = await dup({ company_name: 'Fleur du Marche' }); // sans accent, sans "s", faute
     expect(r.some((c) => c.display_name === 'Fleurs du Marché')).toBe(true);
   });
 
+  it(
+    'MÊME nom de famille mais prénom totalement différent (« Paul Machin » vs « Pierre Machin ' +
+    'existant) ne doit PAS être signalé comme doublon — bug réel : comparer "prénom nom" comme un ' +
+    'seul bloc faisait matcher deux personnes qui ne partagent que le nom de famille',
+    async () => {
+      const r = await dup({ first_name: 'Paul', last_name: 'Machin' });
+      expect(r.some((c) => c.id === pierreMachinId)).toBe(false);
+    },
+  );
+
   it('un nom clairement différent, sans téléphone, ne retrouve rien', async () => {
-    const r = await dup({ name: 'Xavier Boisrouvray' });
+    const r = await dup({ first_name: 'Xavier', last_name: 'Boisrouvray' });
     expect(r).toEqual([]);
   });
 
   it('un numéro trop court (indicatif seul) ne déclenche rien tout seul', async () => {
-    const r = await dup({ phone: '06', name: '' });
+    const r = await dup({ phone: '06' });
     expect(r).toEqual([]);
   });
 
@@ -104,13 +121,18 @@ describe.skipIf(!hasDb)('GET /api/customers/duplicates', () => {
     expect(r.some((c) => c.id === archivedId)).toBe(false);
   });
 
-  it('sans nom ni téléphone exploitable, ne fait aucune requête inutile (liste vide)', async () => {
+  it('sans prénom/nom/raison sociale ni téléphone exploitable, ne retourne rien', async () => {
     const r = await dup({});
     expect(r).toEqual([]);
   });
 
+  it('un prénom seul, sans nom de famille, ne déclenche rien (évite les faux positifs sur un prénom très courant)', async () => {
+    const r = await dup({ first_name: 'Jean', last_name: '' });
+    expect(r).toEqual([]);
+  });
+
   it('téléphone ET nom corroborent la même fiche sans la lister deux fois', async () => {
-    const r = await dup({ phone: '0612345678', name: 'Jean Dupont' });
+    const r = await dup({ phone: '0612345678', first_name: 'Jean', last_name: 'Dupont' });
     const matches = r.filter((c) => c.id === janeId);
     expect(matches).toHaveLength(1);
   });

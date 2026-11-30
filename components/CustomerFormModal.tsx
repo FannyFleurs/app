@@ -128,9 +128,15 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
     // avant d'écrire quoi que ce soit ; l'utilisateur confirme explicitement
     // (« Créer quand même ») pour le contourner.
     if (!customer && !localOnly && !opts?.skipDuplicateCheck) {
-      const name = (isPro ? companyName : `${firstName} ${lastName}`).trim();
       const qp = new URLSearchParams();
-      if (name) qp.set('name', name);
+      // Prénom et nom envoyés séparément (jamais concaténés) : la route
+      // compare chacun indépendamment, sinon deux personnes qui partagent
+      // juste le nom de famille se déclencheraient l'une l'autre.
+      if (isPro) { if (companyName.trim()) qp.set('company_name', companyName.trim()); }
+      else if (firstName.trim() && lastName.trim()) {
+        qp.set('first_name', firstName.trim());
+        qp.set('last_name', lastName.trim());
+      }
       if (phone.trim()) qp.set('phone', phone.trim());
       if (qp.toString()) {
         setSaving(true); setError(null);
