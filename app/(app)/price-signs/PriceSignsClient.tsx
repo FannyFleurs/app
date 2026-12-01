@@ -145,18 +145,18 @@ export default function PriceSignsClient({ stores }: { stores: Store[] }) {
 
           <div>
             <label className="text-sm font-medium text-ink-soft">Police</label>
-            <div className="mt-1 grid grid-cols-2 gap-1.5">
+            <select
+              className="input mt-1"
+              style={{ fontFamily: font.family }}
+              value={fontKey}
+              onChange={(e) => setFontKey(e.target.value)}
+            >
               {PRICE_SIGN_FONTS.map((f) => (
-                <button key={f.key} type="button" onClick={() => setFontKey(f.key)}
-                  style={{ fontFamily: f.family }}
-                  className={`rounded-xl px-2.5 py-2 text-sm border text-left transition-colors truncate ${
-                    fontKey === f.key ? 'border-ink bg-gray-50' : 'border-border bg-white hover:bg-gray-50'
-                  }`}
-                  title={f.label}>
+                <option key={f.key} value={f.key} style={{ fontFamily: f.family }}>
                   {f.label}
-                </button>
+                </option>
               ))}
-            </div>
+            </select>
           </div>
 
           <div>
