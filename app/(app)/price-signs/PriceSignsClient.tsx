@@ -219,24 +219,22 @@ export default function PriceSignsClient({ stores }: { stores: Store[] }) {
                       pageBreakAfter: pageIndex < pages.length - 1 ? 'always' : 'auto',
                     }}
                   >
-                    <div
-                      className="h-full w-full grid"
-                      style={{
-                        gridTemplateColumns: `repeat(${dims.cols}, 1fr)`,
-                        gridTemplateRows: `repeat(${dims.rows}, 1fr)`,
-                        gap: '4mm',
-                      }}
-                    >
-                      {pageItems.map((p) => (
-                        <div key={p.id} className="flex flex-col items-center justify-center text-center overflow-hidden"
-                             style={{ border: '0.3mm dashed #999', fontFamily: font.family, padding: '3mm' }}>
-                          <div style={{ fontSize: '5mm', lineHeight: 1.15 }} className="px-1">{p.name}</div>
-                          <div style={{ fontSize: '11mm', fontWeight: font.boldFile ? 700 : 400, marginTop: '2mm' }} className="tabular-nums">
-                            {formatEUR(p.sale_price_ttc)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                    {pageItems.map((p) => (
+                      <div key={p.id} className="flex items-baseline justify-between gap-3"
+                           style={{
+                             fontFamily: font.family,
+                             height: `${dims.rowHeightMm}mm`,
+                             borderBottom: '0.2mm dashed #bbb',
+                           }}>
+                        <span className="min-w-0 truncate" style={{ fontSize: `${dims.rowHeightMm * 0.45}mm` }}>
+                          {p.name}
+                        </span>
+                        <span className="shrink-0 tabular-nums"
+                              style={{ fontSize: `${dims.rowHeightMm * 0.6}mm`, fontWeight: font.boldFile ? 700 : 400 }}>
+                          {formatEUR(p.sale_price_ttc)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 ))}
               </div>
