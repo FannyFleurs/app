@@ -158,7 +158,6 @@ export async function renderInvoicePdf(
     doc.font('Arimo-Bold').fontSize(9).fillColor('#666').text('FACTURÉ À', 340, blockY);
     doc.fillColor('#000').font('Arimo-Bold').fontSize(11).text(customer.name, 340, blockY + 14);
     doc.font('Arimo').fontSize(9);
-    if (customer.email) doc.text(customer.email, 340, doc.y);
     if (customer.address?.line1) doc.text(customer.address.line1, 340, doc.y);
     if (customer.address?.line2) doc.text(customer.address.line2, 340, doc.y);
     if (customer.address?.zip || customer.address?.city) doc.text(`${customer.address?.zip ?? ''} ${customer.address?.city ?? ''}`.trim(), 340, doc.y);
