@@ -29,7 +29,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     customer_vat: string | null;
     customer_email: string | null;
     customer_phone: string | null;
-    customer_address: { line1?: string; zip?: string; city?: string } | null;
+    customer_address: { line1?: string; line2?: string; zip?: string; city?: string } | null;
+    customer_service_code: string | null;
   }>(
     `SELECT i.number, i.invoice_type, i.status,
             i.issue_date::text, i.service_date::text, i.due_date::text,
@@ -41,7 +42,8 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             o.address AS org_address, o.contact AS org_contact,
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
             c.siret AS customer_siret, c.vat_number AS customer_vat,
-            c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address
+            c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address,
+            c.public_service_code AS customer_service_code
        FROM invoices i
        JOIN organizations o ON o.id = i.organization_id
        LEFT JOIN customers c ON c.id = i.customer_id
@@ -92,6 +94,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       address: r.customer_address,
       email: r.customer_email,
       phone: r.customer_phone,
+      public_service_code: r.customer_service_code,
     },
   );
 

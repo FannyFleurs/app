@@ -59,7 +59,7 @@ interface CustomerDetail {
     email: string | null; phone: string | null; siret: string | null; siren: string | null;
     vat_number: string | null;
     public_service_code: string | null; commitment_number: string | null;
-    address: { line1?: string; zip?: string; city?: string; country?: string } | null;
+    address: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
     consent_email: boolean; consent_sms: boolean;
     internal_notes: string | null; loyalty_code: string | null;
     created_at: string;
@@ -527,19 +527,22 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2 sm:shrink-0">
+          <div className="flex items-center gap-3 sm:shrink-0">
             {canWrite && (
+              <button onClick={onEdit} className="btn-primary text-sm whitespace-nowrap">
+                Modifier client
+              </button>
+            )}
+            {canWrite && (
+              // Teinte « danger » (pas btn-soft, même famille que le primaire
+              // juste à côté) : on cliquait Archiver en voulant Modifier.
+              // Même convention que UsersAdmin.tsx pour ce même geste.
               <button onClick={() => void toggleArchive()} disabled={archiving}
-                      className="btn-soft text-sm whitespace-nowrap"
+                      className={`text-sm whitespace-nowrap ${archived ? 'btn-soft' : 'btn-danger'}`}
                       title={archived
                         ? 'Remettre cette fiche dans les recherches'
                         : 'Retirer cette fiche des recherches (doublon)'}>
                 {archiving ? '…' : archived ? 'Désarchiver' : 'Archiver'}
-              </button>
-            )}
-            {canWrite && (
-              <button onClick={onEdit} className="btn-primary text-sm whitespace-nowrap">
-                Modifier client
               </button>
             )}
           </div>
@@ -651,6 +654,7 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
             <h3 className="font-semibold mb-3">Adresse</h3>
             <div className="text-sm space-y-0.5">
               <div>{c.address?.line1 ?? '—'}</div>
+              {c.address?.line2 && <div>{c.address.line2}</div>}
               <div>{[c.address?.zip, c.address?.city].filter(Boolean).join(' ') || ''}</div>
             </div>
             <h3 className="font-semibold mt-5 mb-2">RGPD</h3>

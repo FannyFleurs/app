@@ -62,9 +62,13 @@ export interface InvoicePartyInfo {
   legal_name?: string;
   siret?: string | null;
   vat_number?: string | null;
-  address?: { line1?: string; zip?: string; city?: string } | null;
+  address?: { line1?: string; line2?: string; zip?: string; city?: string } | null;
   email?: string | null;
   phone?: string | null;
+  // Client uniquement : n° de service Chorus Pro (secteur public), affiché
+  // sous le SIRET — sans lui, une facture adressée à une collectivité reste
+  // injustifiable par le service destinataire et risque le rejet Chorus.
+  public_service_code?: string | null;
   // Émetteur uniquement : mentions légales de pied de facture.
   capital_social?: string | null;
   ape_code?: string | null;
@@ -156,8 +160,10 @@ export async function renderInvoicePdf(
     doc.font('Arimo').fontSize(9);
     if (customer.email) doc.text(customer.email, 340, doc.y);
     if (customer.address?.line1) doc.text(customer.address.line1, 340, doc.y);
+    if (customer.address?.line2) doc.text(customer.address.line2, 340, doc.y);
     if (customer.address?.zip || customer.address?.city) doc.text(`${customer.address?.zip ?? ''} ${customer.address?.city ?? ''}`.trim(), 340, doc.y);
     if (customer.siret) doc.text(`SIRET ${customer.siret}`, 340, doc.y);
+    if (customer.public_service_code) doc.text(`N° service ${customer.public_service_code}`, 340, doc.y);
     if (customer.vat_number) doc.text(`TVA intra. ${customer.vat_number}`, 340, doc.y);
 
     // Méta facture (dates) — largeurs fixées pour éviter tout chevauchement.

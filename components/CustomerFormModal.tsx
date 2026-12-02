@@ -69,6 +69,7 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
   const [serviceCode, setServiceCode] = useState(customer?.public_service_code ?? '');
   const [commitmentNumber, setCommitmentNumber] = useState(customer?.commitment_number ?? '');
   const [line1, setLine1] = useState(customer?.address?.line1 ?? '');
+  const [line2, setLine2] = useState(customer?.address?.line2 ?? '');
   const [zip, setZip] = useState(customer?.address?.zip ?? '');
   const [city, setCity] = useState(customer?.address?.city ?? '');
   const [consentEmail, setConsentEmail] = useState(customer?.consent_email ?? false);
@@ -162,7 +163,7 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
       vat_number: vat.trim() || null,
       public_service_code: serviceCode.trim() || null,
       commitment_number: commitmentNumber.trim() || null,
-      address: { line1: line1.trim(), zip: zip.trim(), city: city.trim(), country: 'FR' },
+      address: { line1: line1.trim(), line2: line2.trim(), zip: zip.trim(), city: city.trim(), country: 'FR' },
       consent_email: consentEmail,
       consent_sms: consentSms,
       internal_notes: notes.trim() || null,
@@ -336,6 +337,10 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
           <Field label="Adresse" full>
             <input className="input" value={line1} onChange={(e) => setLine1(e.target.value)}
                    placeholder="N°, rue" />
+          </Field>
+          <Field label="Complément d'adresse (optionnel)" full>
+            <input className="input" value={line2} onChange={(e) => setLine2(e.target.value)}
+                   placeholder="Bâtiment, étage, lieu-dit…" />
           </Field>
           <Field label="Code postal">
             <input className="input" value={zip} onChange={(e) => setZip(e.target.value)} />

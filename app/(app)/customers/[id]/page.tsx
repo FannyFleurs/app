@@ -35,7 +35,7 @@ export default async function CustomerDetailPage({ params }: { params: { id: str
     id: string; type: string;
     first_name: string | null; last_name: string | null; company_name: string | null;
     email: string | null; phone: string | null; siret: string | null; vat_number: string | null;
-    address: { line1?: string; zip?: string; city?: string; country?: string } | null;
+    address: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
     consent_email: boolean; consent_sms: boolean;
     internal_notes: string | null; loyalty_code: string | null;
     default_discount_pct: string | null;
@@ -153,6 +153,7 @@ export default async function CustomerDetailPage({ params }: { params: { id: str
                 <h3 className="font-semibold mb-3">Adresse principale</h3>
                 <div className="text-sm space-y-0.5">
                   <div>{c.address?.line1 ?? '—'}</div>
+                  {c.address?.line2 && <div>{c.address.line2}</div>}
                   <div>{[c.address?.zip, c.address?.city].filter(Boolean).join(' ') || ''}</div>
                   <div className="text-ink-soft">{c.address?.country ?? ''}</div>
                 </div>

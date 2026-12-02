@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import PageHeader from '@/components/PageHeader';
 import SendInvoiceEmailModal from '@/components/SendInvoiceEmailModal';
 
@@ -314,11 +315,16 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
             <>
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h2 className="text-lg font-semibold">{detail.customer.name}</h2>
-                <div className="text-sm">
-                  Solde en compte :{' '}
-                  <span className={detail.customer.account_balance < 0 ? 'text-danger font-semibold' : 'text-success font-semibold'}>
-                    {eur(detail.customer.account_balance)}
-                  </span>
+                <div className="flex items-center gap-3">
+                  <div className="text-sm">
+                    Solde en compte :{' '}
+                    <span className={detail.customer.account_balance < 0 ? 'text-danger font-semibold' : 'text-success font-semibold'}>
+                      {eur(detail.customer.account_balance)}
+                    </span>
+                  </div>
+                  <Link href={`/customers?id=${detail.customer.id}`} className="btn-soft text-sm whitespace-nowrap">
+                    Voir fiche client
+                  </Link>
                 </div>
               </div>
 
