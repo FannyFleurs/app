@@ -44,6 +44,7 @@ interface PreviewData {
     cash_out: number;
     bank_deposits: number;
     expected: number;
+    remise_banque: number;
   };
   movements: { id: string; movement_type: 'in' | 'out'; amount: number; reason: string; created_at: string }[];
   sealed: {
@@ -456,7 +457,10 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
     const sealed = preview.sealed;
     const dateStr = `${new Date(sealed.sealed_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })} à ${new Date(sealed.sealed_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
     const storeName = stores.find((s) => s.id === storeId)?.name ?? '—';
-    const cashTotal = preview.payments.find((p) => p.method === 'cash')?.total ?? 0;
+    // Espèces encaissées (ventes) + réglées en compte en espèces — sinon ce
+    // montant exclut les comptes clients soldés en espèces (voir cash_in,
+    // qui lui les inclut déjà par construction).
+    const cashTotal = preview.cash_breakdown.cash_sales + preview.cash_breakdown.cash_in;
     const cardPayment = preview.payments.find((p) => p.method === 'card');
     const cardTotal = cardPayment?.total ?? 0;
     const cardCount = cardPayment?.count ?? 0;
@@ -468,7 +472,7 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
       { icon: 'cash', label: 'Montant en espèces', value: formatEUR(cashTotal) },
       { icon: 'card', label: 'Montant par carte', value: `${formatEUR(cardTotal)} (${cardCount} CB)` },
       { icon: 'receipt', label: 'Nombre de transactions', value: String(preview.totals.sales) },
-      { icon: 'deposit', label: 'Prélèvement', value: formatEUR(preview.cash_breakdown.bank_deposits) },
+      { icon: 'deposit', label: 'Prélèvement', value: formatEUR(preview.cash_breakdown.remise_banque) },
     ];
 
     return (
@@ -675,10 +679,19 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
                   {preview.payments.filter((p) => RECONCILED_METHODS.has(p.method)).length === 0 ? (
                     <p className="text-sm text-ink-soft">Aucun paiement enregistré pour cette date.</p>
                   ) : preview.payments.filter((p) => RECONCILED_METHODS.has(p.method)).map((p) => {
+                    // Pour les espèces : p.total ne compte que les VENTES (les
+                    // comptes clients soldés en espèces sont volontairement
+                    // exclus de `payments`, pour ne pas les compter deux fois
+                    // avec cash_in — voir SETTLEMENT_PAYMENTS_UNION_SQL). Pour
+                    // l'affichage ici, on les réintègre : le tiroir, lui, les
+                    // contient bel et bien.
+                    const isCash = p.method === 'cash';
+                    const settled = preview.cash_breakdown.cash_in;
+                    const systemTotal = isCash ? p.total + settled : p.total;
                     const declaredVal = declared[p.method] ?? '';
                     const declaredNum = Number(declaredVal);
                     const hasDeclared = declaredVal !== '' && Number.isFinite(declaredNum);
-                    const variance = hasDeclared ? Number((declaredNum - p.total).toFixed(2)) : null;
+                    const variance = hasDeclared ? Number((declaredNum - systemTotal).toFixed(2)) : null;
                     const tickedForMethod = tickedByMethod[p.method]?.size ?? 0;
                     return (
                       <div key={p.method} className="rounded-xl border border-border p-3">
@@ -696,8 +709,8 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
                           </span>
                           <span className="text-sm">
                             <span className="text-ink-soft">Système : </span>
-                            <span className="font-medium">{formatEUR(p.total)}</span>
-                            <span className="text-ink-soft"> ({p.count} transaction{p.count > 1 ? 's' : ''})</span>
+                            <span className="font-medium">{formatEUR(systemTotal)}</span>
+                            <span className="text-ink-soft"> ({p.count} transaction{p.count > 1 ? 's' : ''}{isCash && settled > 0 ? `, dont ${formatEUR(settled)} de comptes clients soldés` : ''})</span>
                             <span className="ml-1.5 text-ink-soft">›</span>
                           </span>
                         </button>

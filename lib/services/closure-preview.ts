@@ -2,6 +2,7 @@ import { query } from '@/lib/db/client';
 import { depositReasonSql } from '@/lib/services/cash-deposit';
 import { EXCLUDE_GIFT_CARD_ISSUANCE_SQL } from '@/lib/analytics/gift-card-ca';
 import { SETTLEMENT_PAYMENTS_UNION_SQL } from '@/lib/analytics/account-settlements';
+import { loadOpeningFloat } from '@/lib/settings/opening-float-server';
 
 export interface ClosurePreview {
   totals: { sales: number; ht: number; tva: number; ttc: number; discount: number };
@@ -10,6 +11,15 @@ export interface ClosurePreview {
   cash_breakdown: {
     opening_floats: number; cash_sales: number; cash_in: number;
     cash_out: number; bank_deposits: number; expected: number;
+    /**
+     * Montant à afficher comme « Prélèvement » (écran de clôture ET ticket Z,
+     * même calcul que day-report.ts) : le dépôt RÉELLEMENT enregistré
+     * (bank_deposits) s'il y en a un, sinon — pour une boutique à fonds de
+     * caisse FIXE — une estimation (espèces encaissées + réglées en compte en
+     * espèces, hors fond de caisse). Distinct de `bank_deposits`, qui lui
+     * reste la valeur RÉELLE utilisée pour détailler les sorties de caisse.
+     */
+    remise_banque: number;
   };
   movements: { id: string; movement_type: 'in' | 'out'; amount: number; reason: string; created_at: string }[];
   // Une fois scellée, on renvoie les montants espèces FIGÉS à la clôture
@@ -195,6 +205,26 @@ export async function computeClosurePreview(storeId: string, date: string): Prom
   const bankDeposits = Number(depositsRes.rows[0]?.total ?? 0);
   const cashExpected = Number((openingFloats + cashSales + cashIns - cashOuts).toFixed(2));
 
+  // Prélèvement à afficher (écran de clôture ET ticket Z — même calcul que
+  // day-report.ts, pour que les deux s'accordent) : le dépôt réellement
+  // enregistré prime toujours ; à défaut, et seulement pour une boutique à
+  // fonds de caisse FIXE, une estimation = tout ce qui dépasse ce fonds
+  // (espèces encaissées + réglées en compte en espèces, nettes des sorties).
+  // Pas d'organizationId en paramètre de cette fonction : on le retrouve par
+  // la boutique plutôt que de changer la signature (des dizaines d'appels).
+  const orgRes = await query<{ organization_id: string }>(
+    `SELECT organization_id FROM stores WHERE id = $1`,
+    [storeId],
+  );
+  const organizationId = orgRes.rows[0]?.organization_id;
+  const openingFloatSettings = organizationId
+    ? await loadOpeningFloat(organizationId, storeId)
+    : { mode: 'variable' as const, amount: 0 };
+  const impliedDeposit = openingFloatSettings.mode === 'fixed'
+    ? Math.max(0, Number((cashExpected - openingFloats).toFixed(2)))
+    : 0;
+  const remiseBanque = bankDeposits > 0 ? bankDeposits : impliedDeposit;
+
   const movements = await query<{
     id: string; movement_type: 'in' | 'out'; amount: string; reason: string; created_at: string;
   }>(
@@ -238,6 +268,7 @@ export async function computeClosurePreview(storeId: string, date: string): Prom
     cash_breakdown: {
       opening_floats: openingFloats, cash_sales: cashSales, cash_in: cashIns,
       cash_out: cashOuts, bank_deposits: bankDeposits, expected: cashExpected,
+      remise_banque: remiseBanque,
     },
     movements: movements.rows.map((m) => ({
       id: m.id, movement_type: m.movement_type,

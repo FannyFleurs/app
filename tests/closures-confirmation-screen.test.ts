@@ -25,12 +25,20 @@ describe('Écran de confirmation de clôture', () => {
     expect(admin).toMatch(/const cardCount = cardPayment\?\.count \?\? 0/);
   });
 
-  it('une ligne « Prélèvement » est présente, basée sur cash_breakdown.bank_deposits', () => {
-    expect(admin).toMatch(/label: 'Prélèvement', value: formatEUR\(preview\.cash_breakdown\.bank_deposits\)/);
+  it('une ligne « Prélèvement » est présente, basée sur cash_breakdown.remise_banque (dépôt réel sinon estimé, même calcul que le ticket Z)', () => {
+    expect(admin).toMatch(/label: 'Prélèvement', value: formatEUR\(preview\.cash_breakdown\.remise_banque\)/);
+  });
+
+  it('« Montant en espèces » inclut les comptes clients soldés en espèces (cash_sales + cash_in), pas seulement les ventes', () => {
+    expect(admin).toMatch(/const cashTotal = preview\.cash_breakdown\.cash_sales \+ preview\.cash_breakdown\.cash_in/);
   });
 
   it('la réconciliation des paiements (avant scellement) affiche le nombre de transactions par mode', () => {
-    expect(admin).toMatch(/<span className="text-ink-soft"> \(\{p\.count\} transaction\{p\.count > 1 \? 's' : ''\}\)<\/span>/);
+    expect(admin).toMatch(/<span className="text-ink-soft"> \(\{p\.count\} transaction\{p\.count > 1 \? 's' : ''\}/);
+  });
+
+  it('la ligne « espèces » de la réconciliation inclut les comptes clients soldés en espèces (systemTotal = p.total + cash_in)', () => {
+    expect(admin).toMatch(/const systemTotal = isCash \? p\.total \+ settled : p\.total;/);
   });
 });
 
