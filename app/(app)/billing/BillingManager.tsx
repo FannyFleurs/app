@@ -102,6 +102,14 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
   const [sendError, setSendError] = useState<string | null>(null);
   const [emailModalFor, setEmailModalFor] = useState<InvoiceRow | null>(null);
 
+  // Tous les clients de cette liste ont un solde négatif (filtre serveur) —
+  // leur somme (inversée) est donc le total réellement dû, toutes boutiques
+  // et tous clients « en compte » confondus.
+  const totalDue = useMemo(
+    () => customers.reduce((sum, c) => sum + (c.account_balance < 0 ? -c.account_balance : 0), 0),
+    [customers],
+  );
+
   const loadCustomers = useCallback(async () => {
     const r = await fetch('/api/billing/customers');
     if (r.ok) setCustomers((await r.json()).customers as CustomerRow[]);
@@ -249,16 +257,26 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
         <PageHeader
           title="Facturation"
           subtitle="Clients « en compte » : facturez les tickets par période et soldez les règlements."
-          actions={canInvoice ? (
-            <button
-              onClick={() => void runMonthly()}
-              disabled={monthlyBusy}
-              className="btn-soft text-sm whitespace-nowrap"
-              title="Génère les factures de tous les clients en « facturation mensuelle » (regroupe leurs tickets « en compte » non facturés)."
-            >
-              {monthlyBusy ? 'Génération…' : 'Générer les factures mensuelles'}
-            </button>
-          ) : null}
+          actions={
+            <div className="flex items-center gap-3">
+              {!loading && (
+                <div className="text-sm whitespace-nowrap">
+                  <span className="text-ink-soft">Total en compte : </span>
+                  <span className="font-semibold text-danger">{eur(totalDue)}</span>
+                </div>
+              )}
+              {canInvoice && (
+                <button
+                  onClick={() => void runMonthly()}
+                  disabled={monthlyBusy}
+                  className="btn-soft text-sm whitespace-nowrap"
+                  title="Génère les factures de tous les clients en « facturation mensuelle » (regroupe leurs tickets « en compte » non facturés)."
+                >
+                  {monthlyBusy ? 'Génération…' : 'Générer les factures mensuelles'}
+                </button>
+              )}
+            </div>
+          }
         />
         {monthlyInfo && (
           <div className="mt-3 rounded-xl bg-success/10 px-3 py-2 text-sm text-success">{monthlyInfo}</div>
