@@ -258,7 +258,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
           title="Facturation"
           subtitle="Clients « en compte » : facturez les tickets par période et soldez les règlements."
           actions={
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               {!loading && (
                 <div className="text-sm whitespace-nowrap">
                   <span className="text-ink-soft">Total en compte : </span>
@@ -284,8 +284,13 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
       </div>
 
       <div className="flex-1 md:overflow-hidden grid md:grid-cols-[22rem_1fr]">
-        {/* Colonne clients */}
-        <aside className="border-b md:border-b-0 md:border-r border-border md:overflow-y-auto">
+        {/* Colonne clients — basculée en « liste ↔ détail » sur mobile
+            (comme CustomersList.tsx) : les deux colonnes ne peuvent pas
+            tenir empilées sur un seul écran, sélectionner un client obligeait
+            sinon à dérouler toute la liste pour atteindre sa facturation. */}
+        <aside className={`border-b md:border-b-0 md:border-r border-border md:overflow-y-auto ${
+          selectedId ? 'hidden md:block' : 'block'
+        }`}>
           {loading ? (
             <p className="p-4 text-sm text-ink-soft">Chargement…</p>
           ) : customers.length === 0 ? (
@@ -323,17 +328,32 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
           )}
         </aside>
 
-        {/* Détail client */}
-        <section className="md:overflow-y-auto p-4 md:p-6 space-y-6">
+        {/* Détail client — visible en plein écran sur mobile dès qu'un
+            client est sélectionné (la liste repasse derrière, cf. aside). */}
+        <section className={`md:overflow-y-auto p-4 md:p-6 space-y-6 ${selectedId ? 'block' : 'hidden md:block'}`}>
           {!selectedId ? (
             <p className="text-sm text-ink-soft">Sélectionnez un client pour gérer sa facturation.</p>
           ) : detailLoading || !detail ? (
-            <p className="text-sm text-ink-soft">Chargement…</p>
+            <>
+              <button
+                onClick={() => { setSelectedId(null); setDetail(null); }}
+                className="md:hidden mb-1 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink"
+              >
+                ← Retour à la liste
+              </button>
+              <p className="text-sm text-ink-soft">Chargement…</p>
+            </>
           ) : (
             <>
+              <button
+                onClick={() => { setSelectedId(null); setDetail(null); }}
+                className="md:hidden inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink"
+              >
+                ← Retour à la liste
+              </button>
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h2 className="text-lg font-semibold">{detail.customer.name}</h2>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                   <div className="text-sm">
                     Solde en compte :{' '}
                     <span className={detail.customer.account_balance < 0 ? 'text-danger font-semibold' : 'text-success font-semibold'}>
@@ -352,7 +372,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
               <div className="card p-4 space-y-3">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h3 className="font-semibold">Tickets en compte à facturer</h3>
-                  <div className="flex items-center gap-2 text-sm">
+                  <div className="flex items-center gap-2 text-sm flex-wrap">
                     <label className="flex items-center gap-1">
                       <span className="text-ink-soft">Du</span>
                       <input type="date" className="input h-9" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -397,7 +417,25 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                       <button className="text-accent-deep hover:underline" onClick={() => setAllVisible(true)}>Tout cocher</button>
                       <button className="text-accent-deep hover:underline" onClick={() => setAllVisible(false)}>Tout décocher</button>
                     </div>
-                    <div className="overflow-x-auto">
+
+                    {/* Mobile : cases à cocher, pas de tableau à faire défiler
+                        horizontalement pour les atteindre. */}
+                    <div className="md:hidden space-y-2">
+                      {visibleSales.map((s) => (
+                        <label key={s.id} className="flex items-center gap-3 rounded-xl border border-border p-3">
+                          <input type="checkbox" className="h-5 w-5 shrink-0" checked={!!checked[s.id]} onChange={() => toggle(s.id)} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs text-ink-soft truncate">{s.receipt_number ?? '—'}</span>
+                              <span className="font-medium tabular-nums shrink-0">{eur(s.total_ttc)}</span>
+                            </div>
+                            <div className="text-xs text-ink-soft mt-0.5">{dateFr(s.validated_at)}</div>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
@@ -446,51 +484,93 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                 {detail.invoices.length === 0 ? (
                   <p className="text-sm text-ink-soft">Aucune facture en attente.</p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
-                          <th className="py-2 pr-2">N°</th>
-                          <th className="py-2 pr-2">Émise</th>
-                          <th className="py-2 pr-2">Échéance</th>
-                          <th className="py-2 pr-2">Statut</th>
-                          <th className="py-2 pr-2 text-right">TTC</th>
-                          <th className="py-2 pl-2"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detail.invoices.map((i) => (
-                          <tr key={i.id} className="border-b border-border/60">
-                            <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
-                            <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
-                            <td className="py-2 pr-2 text-ink-soft">{dateFr(i.due_date)}</td>
-                            <td className="py-2 pr-2">{INVOICE_STATUS[i.status] ?? i.status}</td>
-                            <td className="py-2 pr-2 text-right tabular-nums font-medium">{eur(i.total_ttc)}</td>
-                            <td className="py-2 pl-2 text-right whitespace-nowrap">
-                              <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
-                                 className="text-accent-deep text-xs hover:underline mr-3">PDF</a>
-                              {sentId === i.id ? (
-                                <span className="text-xs text-success mr-3">✓ Envoyée</span>
-                              ) : (
-                                <button
-                                  className="text-accent-deep text-xs hover:underline mr-3 disabled:opacity-50"
-                                  disabled={sendingId === i.id}
-                                  onClick={() => onSendClick(i)}
-                                >
-                                  {sendingId === i.id ? 'Envoi…' : 'Envoyer'}
-                                </button>
-                              )}
-                              {canInvoice && (
-                                <button className="btn-secondary h-8 px-3 text-sm" onClick={() => openSettle(i)}>
-                                  Solder
-                                </button>
-                              )}
-                            </td>
+                  <>
+                    {/* Mobile : chaque facture en carte, le bouton Solder
+                        directement accessible (pas noyé en bout de tableau
+                        à faire défiler horizontalement). */}
+                    <div className="md:hidden space-y-3">
+                      {detail.invoices.map((i) => (
+                        <div key={i.id} className="rounded-xl border border-border p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs text-ink-soft">{i.number ?? '—'}</span>
+                            <span className="font-semibold tabular-nums">{eur(i.total_ttc)}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
+                            <span>Émise {dateFr(i.issue_date)} · Échéance {dateFr(i.due_date)}</span>
+                            <span className="shrink-0 font-medium text-ink">{INVOICE_STATUS[i.status] ?? i.status}</span>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
+                               className="btn-soft h-10 px-3 text-sm flex-1 justify-center">
+                              PDF
+                            </a>
+                            {sentId === i.id ? (
+                              <span className="flex-1 text-center text-sm text-success">✓ Envoyée</span>
+                            ) : (
+                              <button
+                                className="btn-soft h-10 px-3 text-sm flex-1 disabled:opacity-50"
+                                disabled={sendingId === i.id}
+                                onClick={() => onSendClick(i)}
+                              >
+                                {sendingId === i.id ? 'Envoi…' : 'Envoyer'}
+                              </button>
+                            )}
+                            {canInvoice && (
+                              <button className="btn-primary h-10 px-3 text-sm flex-1" onClick={() => openSettle(i)}>
+                                Solder
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
+                            <th className="py-2 pr-2">N°</th>
+                            <th className="py-2 pr-2">Émise</th>
+                            <th className="py-2 pr-2">Échéance</th>
+                            <th className="py-2 pr-2">Statut</th>
+                            <th className="py-2 pr-2 text-right">TTC</th>
+                            <th className="py-2 pl-2"></th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {detail.invoices.map((i) => (
+                            <tr key={i.id} className="border-b border-border/60">
+                              <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
+                              <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
+                              <td className="py-2 pr-2 text-ink-soft">{dateFr(i.due_date)}</td>
+                              <td className="py-2 pr-2">{INVOICE_STATUS[i.status] ?? i.status}</td>
+                              <td className="py-2 pr-2 text-right tabular-nums font-medium">{eur(i.total_ttc)}</td>
+                              <td className="py-2 pl-2 text-right whitespace-nowrap">
+                                <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
+                                   className="text-accent-deep text-xs hover:underline mr-3">PDF</a>
+                                {sentId === i.id ? (
+                                  <span className="text-xs text-success mr-3">✓ Envoyée</span>
+                                ) : (
+                                  <button
+                                    className="text-accent-deep text-xs hover:underline mr-3 disabled:opacity-50"
+                                    disabled={sendingId === i.id}
+                                    onClick={() => onSendClick(i)}
+                                  >
+                                    {sendingId === i.id ? 'Envoi…' : 'Envoyer'}
+                                  </button>
+                                )}
+                                {canInvoice && (
+                                  <button className="btn-secondary h-8 px-3 text-sm" onClick={() => openSettle(i)}>
+                                    Solder
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -502,37 +582,58 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                 {detail.settled_invoices.length === 0 ? (
                   <p className="text-sm text-ink-soft">Aucune facture soldée.</p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
-                          <th className="py-2 pr-2">N°</th>
-                          <th className="py-2 pr-2">Émise</th>
-                          <th className="py-2 pr-2">Réglée le</th>
-                          <th className="py-2 pr-2">Moyen</th>
-                          <th className="py-2 pr-2 text-right">TTC</th>
-                          <th className="py-2 pl-2"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detail.settled_invoices.map((i) => (
-                          <tr key={i.id} className="border-b border-border/60">
-                            <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
-                            <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
-                            <td className="py-2 pr-2 text-ink-soft">{dateFr(i.paid_at)}</td>
-                            <td className="py-2 pr-2 text-ink-soft">
-                              {i.payment_method ? (PAYMENT_METHOD_LABELS[i.payment_method] ?? i.payment_method) : '—'}
-                            </td>
-                            <td className="py-2 pr-2 text-right tabular-nums font-medium">{eur(i.total_ttc)}</td>
-                            <td className="py-2 pl-2 text-right whitespace-nowrap">
-                              <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
-                                 className="text-accent-deep text-xs hover:underline">PDF</a>
-                            </td>
+                  <>
+                    <div className="md:hidden space-y-2">
+                      {detail.settled_invoices.map((i) => (
+                        <div key={i.id} className="rounded-xl border border-border p-3 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs text-ink-soft">{i.number ?? '—'}</span>
+                            <span className="font-semibold tabular-nums">{eur(i.total_ttc)}</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
+                            <span>
+                              Émise {dateFr(i.issue_date)} · Réglée {dateFr(i.paid_at)}
+                              {i.payment_method ? ` · ${PAYMENT_METHOD_LABELS[i.payment_method] ?? i.payment_method}` : ''}
+                            </span>
+                            <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
+                               className="shrink-0 text-accent-deep font-medium hover:underline">PDF</a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
+                            <th className="py-2 pr-2">N°</th>
+                            <th className="py-2 pr-2">Émise</th>
+                            <th className="py-2 pr-2">Réglée le</th>
+                            <th className="py-2 pr-2">Moyen</th>
+                            <th className="py-2 pr-2 text-right">TTC</th>
+                            <th className="py-2 pl-2"></th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {detail.settled_invoices.map((i) => (
+                            <tr key={i.id} className="border-b border-border/60">
+                              <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
+                              <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
+                              <td className="py-2 pr-2 text-ink-soft">{dateFr(i.paid_at)}</td>
+                              <td className="py-2 pr-2 text-ink-soft">
+                                {i.payment_method ? (PAYMENT_METHOD_LABELS[i.payment_method] ?? i.payment_method) : '—'}
+                              </td>
+                              <td className="py-2 pr-2 text-right tabular-nums font-medium">{eur(i.total_ttc)}</td>
+                              <td className="py-2 pl-2 text-right whitespace-nowrap">
+                                <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
+                                   className="text-accent-deep text-xs hover:underline">PDF</a>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
             </>
