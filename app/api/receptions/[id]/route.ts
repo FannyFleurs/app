@@ -114,3 +114,30 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   return NextResponse.json({ ok: true });
 }
+
+/**
+ * Supprime une réception (et ses lignes, ON DELETE CASCADE sur
+ * reception_items) — purement une fiche de suivi/checklist : les mouvements
+ * de stock des articles déjà reçus ont été écrits séparément (POST
+ * /api/stock/movement, voir app/api/pda/receptions/[id]/items/route.ts) et
+ * ne sont ni stockés sur cette table ni affectés par cette suppression.
+ * Autorisé quel que soit l'état (en attente, en cours, terminée).
+ */
+export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+  const g = await requirePermission('products.write');
+  if ('response' in g) return g.response;
+
+  const deleted = await query(
+    `DELETE FROM receptions WHERE id = $1 AND organization_id = $2`,
+    [params.id, g.user.organizationId],
+  );
+  if (deleted.rowCount === 0) return jsonError('NOT_FOUND', 404);
+
+  await audit({
+    organizationId: g.user.organizationId, userId: g.user.id,
+    action: 'receptions.delete', entityType: 'reception', entityId: params.id,
+    payload: {},
+  });
+
+  return NextResponse.json({ ok: true });
+}

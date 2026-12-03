@@ -5,6 +5,7 @@ import Badge from '@/components/Badge';
 import EmptyState from '@/components/EmptyState';
 import PageHeader from '@/components/PageHeader';
 import ReceptionFormModal from './ReceptionFormModal';
+import { confirmThemed } from '@/lib/ui/dialog';
 
 interface Reception {
   id: string;
@@ -25,6 +26,7 @@ export default function ReceptionsList({ stores, canWrite }: {
   const [items, setItems] = useState<Reception[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<{ id: string | null } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -34,6 +36,24 @@ export default function ReceptionsList({ stores, canWrite }: {
     } finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
+
+  async function removeReception(r: Reception) {
+    if (!(await confirmThemed({
+      title: `Supprimer « ${r.name ?? r.filename ?? 'Réception manuelle'} »`,
+      danger: true,
+      confirmLabel: 'Supprimer',
+      message: r.received > 0
+        ? `${r.received} article${r.received > 1 ? 's' : ''} déjà reçu${r.received > 1 ? 's' : ''} sur cette réception — son stock n'est pas affecté, seule cette fiche de suivi disparaît. Cette action est définitive.`
+        : 'Cette action est définitive.',
+    }))) return;
+    setDeletingId(r.id);
+    try {
+      const res = await fetch(`/api/receptions/${r.id}`, { method: 'DELETE' });
+      if (res.ok) setItems((prev) => prev.filter((x) => x.id !== r.id));
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   function storeNames(ids: string[]) {
     if (ids.length === 0) return 'Toutes les boutiques';
@@ -91,11 +111,20 @@ export default function ReceptionsList({ stores, canWrite }: {
                       {new Date(r.created_at).toLocaleString('fr-FR')}
                     </td>
                     <td className="px-4 py-3"><Badge tone={s.tone}>{s.label}</Badge></td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       <button className="text-accent-deep hover:underline text-sm"
                               onClick={() => setModal({ id: r.id })}>
                         {r.started || !canWrite ? 'Voir' : 'Modifier'}
                       </button>
+                      {canWrite && (
+                        <button
+                          className="ml-3 text-danger hover:underline text-sm disabled:opacity-50"
+                          disabled={deletingId === r.id}
+                          onClick={() => void removeReception(r)}
+                        >
+                          {deletingId === r.id ? '…' : 'Supprimer'}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

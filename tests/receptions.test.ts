@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/guards', () => ({
 }));
 const { POST: commit } = await import('@/app/api/products/import/commit/route');
 const { GET: listReceptionsBo, POST: createReception } = await import('@/app/api/receptions/route');
-const { GET: getReception, PATCH: patchReception } = await import('@/app/api/receptions/[id]/route');
+const { GET: getReception, PATCH: patchReception, DELETE: deleteReception } = await import('@/app/api/receptions/[id]/route');
 const { GET: listReceptionsPda } = await import('@/app/api/pda/receptions/route');
 const { GET: listItems, PATCH: receiveItem } = await import('@/app/api/pda/receptions/[id]/items/route');
 
@@ -356,5 +356,75 @@ describe('Réceptions (PDA)', () => {
     // Le code n'a pas été appliqué et l'article n'a PAS été marqué reçu.
     const product = await query<{ barcode: string | null }>(`SELECT barcode FROM products WHERE id = $1`, [p1]);
     expect(product.rows[0]!.barcode).toBeNull();
+  });
+
+  it('suppression (BO) : retire la réception et ses lignes, mais ne touche pas aux mouvements de stock déjà écrits', async () => {
+    const p1 = await insertProduct(`Dahlia ${randomUUID()}`);
+    const res = await createReception(new Request('https://x.test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_ids: [storeAId], product_ids: [p1] }),
+    }));
+    const { id: receptionId } = await res.json();
+
+    // Réceptionne l'article côté PDA (marque received_qty), puis simule le
+    // mouvement de stock que /api/stock/movement aurait écrit séparément —
+    // la table receptions ne le référence pas (voir doc de la route PATCH
+    // des articles PDA : la réception elle-même n'est qu'une checklist).
+    await receiveItem(
+      new Request('https://x.test', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_id: p1, received_qty: 6 }) }),
+      { params: { id: receptionId } },
+    );
+    await query(
+      `INSERT INTO stock_movements
+         (organization_id, store_id, product_id, movement_type, quantity_delta, previous_quantity, new_quantity, source_type, source_id)
+       VALUES ($1, $2, $3, 'purchase', 6, 0, 6, 'reception', $4)`,
+      [organizationId, storeAId, p1, receptionId],
+    );
+
+    const del = await deleteReception(new Request('https://x.test', { method: 'DELETE' }), { params: { id: receptionId } });
+    expect(del.status).toBe(200);
+
+    const gone = await query(`SELECT 1 FROM receptions WHERE id = $1`, [receptionId]);
+    expect(gone.rowCount).toBe(0);
+    const itemsGone = await query(`SELECT 1 FROM reception_items WHERE reception_id = $1`, [receptionId]);
+    expect(itemsGone.rowCount).toBe(0);
+
+    // Le produit, et le mouvement de stock déjà écrit, ne sont pas touchés :
+    // la suppression ne porte que sur la fiche de suivi.
+    const product = await query(`SELECT 1 FROM products WHERE id = $1`, [p1]);
+    expect(product.rowCount).toBe(1);
+    const movement = await query(`SELECT quantity_delta::text FROM stock_movements WHERE product_id = $1`, [p1]);
+    expect(movement.rows).toMatchObject([{ quantity_delta: '6.000' }]);
+
+    // Déjà supprimée : un second DELETE est un 404, pas une 500.
+    const del2 = await deleteReception(new Request('https://x.test', { method: 'DELETE' }), { params: { id: receptionId } });
+    expect(del2.status).toBe(404);
+  });
+
+  it('suppression (BO) : refusée en dehors de l\'organisation (404), pas de fuite inter-organisation', async () => {
+    const otherOrg = await query<{ id: string }>(
+      `INSERT INTO organizations (name, legal_name) VALUES ($1, $1) RETURNING id`,
+      [`Test Réceptions Autre Org ${randomUUID()}`],
+    );
+    const otherUser = await query<{ id: string }>(
+      `INSERT INTO users (organization_id, email, password_hash, full_name, role)
+       VALUES ($1, $2, 'x', 'Testeur 2', 'owner') RETURNING id`,
+      [otherOrg.rows[0]!.id, `rc2-${randomUUID()}@example.test`],
+    );
+    const p1 = await insertProduct(`Glaïeul ${randomUUID()}`);
+    const res = await createReception(new Request('https://x.test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product_ids: [p1] }),
+    }));
+    const { id: receptionId } = await res.json();
+
+    const savedUser = currentUser;
+    currentUser = { id: otherUser.rows[0]!.id, organizationId: otherOrg.rows[0]!.id, email: 'x', fullName: 'Testeur 2', role: 'owner' };
+    const del = await deleteReception(new Request('https://x.test', { method: 'DELETE' }), { params: { id: receptionId } });
+    currentUser = savedUser;
+    expect(del.status).toBe(404);
+
+    const stillThere = await query(`SELECT 1 FROM receptions WHERE id = $1`, [receptionId]);
+    expect(stillThere.rowCount).toBe(1);
   });
 });
