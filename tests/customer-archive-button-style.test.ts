@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
  */
 describe('CustomersList.tsx — bouton Archiver moins ambigu', () => {
   const src = readFileSync('app/(app)/customers/CustomersList.tsx', 'utf8');
-  const idx = src.indexOf('flex items-center gap-3 sm:shrink-0');
+  const idx = src.indexOf('flex items-center gap-2 sm:shrink-0');
   const block = src.slice(idx, idx + 900);
 
   it('« Modifier client » apparaît avant « Archiver » dans le bloc d\'actions', () => {
@@ -22,7 +22,7 @@ describe('CustomersList.tsx — bouton Archiver moins ambigu', () => {
     expect(editIdx).toBeLessThan(archiveIdx);
   });
 
-  it('« Archiver » (pas « Désarchiver ») utilise une teinte danger, jamais btn-soft', () => {
-    expect(block).toMatch(/archived \? 'btn-soft' : 'btn-danger'/);
+  it('« Archiver » (pas « Désarchiver ») utilise une teinte danger, jamais la même teinte que « Modifier client »', () => {
+    expect(block).toMatch(/archived \? 'text-ink' : 'text-danger'/);
   });
 });

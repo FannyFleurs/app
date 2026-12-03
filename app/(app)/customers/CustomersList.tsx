@@ -13,6 +13,7 @@ import CustomerLoyaltyRevertModal from './CustomerLoyaltyRevertModal';
 import PageHeader from '@/components/PageHeader';
 import { formatEUR } from '@/lib/services/money';
 import { storeDotColor } from '@/lib/ui/store-colors';
+import { customerTypeColor } from '@/lib/ui/customer-type-colors';
 import WalletActions from './[id]/WalletActions';
 import LoyaltyPanel from './[id]/LoyaltyPanel';
 import { normSearch } from '@/lib/text/normalize';
@@ -82,18 +83,49 @@ type Tab =
   | 'fidelite'
   | 'bons-achats';
 
-const TABS: Array<{ key: Tab; label: string }> = [
-  { key: 'dashboard',    label: 'Dashboard' },
-  { key: 'informations', label: 'Informations' },
-  { key: 'commentaires', label: 'Commentaires' },
+const TABS: Array<{ key: Tab; label: string; icon: IconName }> = [
+  { key: 'dashboard',    label: 'Dashboard',    icon: 'home' },
+  { key: 'informations', label: 'Informations', icon: 'user' },
+  { key: 'commentaires', label: 'Commentaires', icon: 'chat' },
   // Intitulés courts : « Liste des » se répétait d'un onglet à l'autre sans
   // rien distinguer, et poussait le dernier onglet hors de la barre.
-  { key: 'tickets',      label: 'Tickets' },
-  { key: 'achats',       label: 'Achats' },
-  { key: 'avoirs',       label: 'Avoirs' },
-  { key: 'fidelite',     label: 'Fidélité' },
-  { key: 'bons-achats',  label: 'Bons d\'achats' },
+  { key: 'tickets',      label: 'Tickets',      icon: 'receipt' },
+  { key: 'achats',       label: 'Achats',       icon: 'bag' },
+  { key: 'avoirs',       label: 'Avoirs',       icon: 'wallet' },
+  { key: 'fidelite',     label: 'Fidélité',     icon: 'star' },
+  { key: 'bons-achats',  label: 'Bons d\'achats', icon: 'gift' },
 ];
+
+type IconName = 'home' | 'user' | 'chat' | 'receipt' | 'bag' | 'wallet' | 'star' | 'gift'
+  | 'store' | 'card' | 'list' | 'tag' | 'edit' | 'archive';
+
+/** Petites icônes-traits (même style que RecapIcon de ClosuresAdmin.tsx) —
+ *  avatar de fiche, onglets et tuiles du Dashboard client. */
+function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
+  const paths: Record<IconName, React.ReactNode> = {
+    home:    <><path d="M3 10l9-7 9 7" /><path d="M5 10v10h14V10" /><path d="M9 20v-6h6v6" /></>,
+    user:    <><circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" /></>,
+    chat:    <><rect x="3" y="5" width="18" height="12" rx="4" /><path d="M8 21l3-4" /></>,
+    receipt: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 8h6M9 12h6M9 16h4" /></>,
+    bag:     <><path d="M6 8h12l-1 12H7L6 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></>,
+    wallet:  <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.3" /><path d="M6 9v6M18 9v6" /></>,
+    star:    <path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6L12 3Z" />,
+    gift:    <><rect x="4" y="9" width="16" height="11" rx="1" /><path d="M4 9h16M12 9v11M8 9a2.5 2.5 0 1 1 0-5c2 0 4 2 4 5M16 9a2.5 2.5 0 1 0 0-5c-2 0-4 2-4 5" /></>,
+    store:   <><path d="M3 9l1.5-4h15L21 9" /><path d="M4 9v11h16V9" /><path d="M9 20v-6h6v6" /></>,
+    card:    <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></>,
+    list:    <><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></>,
+    tag:     <><path d="M20.6 12.3 12.7 20.2a1 1 0 0 1-1.4 0L3.8 12.7a1 1 0 0 1-.3-.7V5a1 1 0 0 1 1-1h7a1 1 0 0 1 .7.3l8.4 8.4a1 1 0 0 1 0 1.3Z" /><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" /></>,
+    edit:    <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></>,
+    archive: <><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7" /><path d="M9 11h6" /></>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+         className={className}>
+      {paths[name]}
+    </svg>
+  );
+}
 
 export default function CustomersList({ customers: initialCustomers, total, stores, canWrite }: {
   customers: Customer[]; total: number;
@@ -303,9 +335,16 @@ export default function CustomersList({ customers: initialCustomers, total, stor
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium truncate">{c.display_name || '—'}</span>
-                        <Badge tone={c.archived_at ? 'warning' : 'neutral'}>
-                          {c.archived_at ? 'Archivé' : (TYPE_LABEL[c.type] ?? c.type)}
-                        </Badge>
+                        {c.archived_at ? (
+                          <Badge tone="warning">Archivé</Badge>
+                        ) : (
+                          <span
+                            className="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                            style={{ backgroundColor: `${customerTypeColor(c.type)}1a`, color: customerTypeColor(c.type) }}
+                          >
+                            {TYPE_LABEL[c.type] ?? c.type}
+                          </span>
+                        )}
                       </div>
                       <div className="mt-0.5 text-xs text-ink-soft truncate">{subline}</div>
                     </button>
@@ -488,63 +527,74 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
       {/* Identité et onglets collés en haut : sur les listes longues (tickets,
           achats), on garde sous les yeux de qui l'on parle et par où passer. */}
       <div className="sticky top-0 z-10 bg-white border-b border-border">
-        <div className="px-4 sm:px-6 pt-5 pb-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-          <div className="min-w-0 flex items-start gap-1">
-            <button
-              onClick={onBack}
-              className="md:hidden shrink-0 h-8 w-8 -ml-1.5 grid place-items-center rounded-lg text-ink-soft hover:bg-gray-100"
-              aria-label="Retour à la liste des clients"
-              title="Retour à la liste"
-            >
-              ←
-            </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-semibold tracking-tight truncate">{display}</h2>
-                {archived && <Badge tone="warning">Archivé</Badge>}
+        <div className="px-4 sm:px-6 pt-4 pb-3">
+          <button
+            onClick={onBack}
+            aria-label="Retour à la liste des clients"
+            className="md:hidden mb-2 inline-flex items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-ink"
+          >
+            ← Retour à la liste
+          </button>
+          {/* Carte d'identité : couleur d'accent de l'organisation (thème),
+              comme les autres aplats de marque de l'app (accent-bar). */}
+          <div className="accent-bar rounded-2xl text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="min-w-0 flex items-start gap-3">
+              <div
+                className="h-12 w-12 shrink-0 rounded-2xl grid place-items-center"
+                style={{ backgroundColor: 'rgba(255,255,255,0.16)' }}
+              >
+                <Icon name={c.type === 'particulier' ? 'user' : 'store'} size={22} />
               </div>
-              <div className="text-sm text-ink-soft mt-0.5">
-                {archived
-                  ? <>Fiche archivée le {new Date(c.archived_at!).toLocaleDateString('fr-FR')} — invisible dans les recherches</>
-                  : lastVisit
-                  ? <>Dernière visite le {new Date(lastVisit).toLocaleDateString('fr-FR')}</>
-                  : <>Client depuis le {new Date(c.created_at).toLocaleDateString('fr-FR')}</>
-                }
-              </div>
-              {storeChips.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-1.5" title="Boutique(s) où ce client a déjà acheté">
-                  {storeChips.map((s) => (
-                    <span
-                      key={s.id}
-                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-                      style={{ backgroundColor: `${s.color}1a`, color: s.color }}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                      {s.name}
-                    </span>
-                  ))}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl font-semibold tracking-tight truncate">{display}</h2>
+                  {archived && <Badge tone="warning">Archivé</Badge>}
                 </div>
+                <div className="text-sm mt-0.5" style={{ color: 'rgba(255,255,255,0.78)' }}>
+                  {archived
+                    ? <>Fiche archivée le {new Date(c.archived_at!).toLocaleDateString('fr-FR')} — invisible dans les recherches</>
+                    : lastVisit
+                    ? <>Dernière visite le {new Date(lastVisit).toLocaleDateString('fr-FR')}</>
+                    : <>Client depuis le {new Date(c.created_at).toLocaleDateString('fr-FR')}</>
+                  }
+                </div>
+                {storeChips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2" title="Boutique(s) où ce client a déjà acheté">
+                    {storeChips.map((s) => (
+                      <span
+                        key={s.id}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+                        style={{ backgroundColor: s.color, color: '#fff' }}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: 'rgba(255,255,255,0.75)' }} />
+                        {s.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 sm:shrink-0">
+              {canWrite && (
+                <button onClick={onEdit} className="btn text-sm whitespace-nowrap bg-white/90 hover:bg-white"
+                        style={{ color: 'var(--primary-deep)' }}>
+                  <Icon name="edit" size={14} /> Modifier client
+                </button>
+              )}
+              {canWrite && (
+                // Teinte « danger » (toujours sur fond clair, pas btn-primary) :
+                // on cliquait Archiver en voulant Modifier. Même convention que
+                // UsersAdmin.tsx pour ce même geste.
+                <button onClick={() => void toggleArchive()} disabled={archiving}
+                        className={`btn text-sm whitespace-nowrap bg-white/90 hover:bg-white ${archived ? 'text-ink' : 'text-danger'}`}
+                        title={archived
+                          ? 'Remettre cette fiche dans les recherches'
+                          : 'Retirer cette fiche des recherches (doublon)'}>
+                  <Icon name="archive" size={14} />
+                  {archiving ? '…' : archived ? 'Désarchiver' : 'Archiver'}
+                </button>
               )}
             </div>
-          </div>
-          <div className="flex items-center gap-3 sm:shrink-0">
-            {canWrite && (
-              <button onClick={onEdit} className="btn-primary text-sm whitespace-nowrap">
-                Modifier client
-              </button>
-            )}
-            {canWrite && (
-              // Teinte « danger » (pas btn-soft, même famille que le primaire
-              // juste à côté) : on cliquait Archiver en voulant Modifier.
-              // Même convention que UsersAdmin.tsx pour ce même geste.
-              <button onClick={() => void toggleArchive()} disabled={archiving}
-                      className={`text-sm whitespace-nowrap ${archived ? 'btn-soft' : 'btn-danger'}`}
-                      title={archived
-                        ? 'Remettre cette fiche dans les recherches'
-                        : 'Retirer cette fiche des recherches (doublon)'}>
-                {archiving ? '…' : archived ? 'Désarchiver' : 'Archiver'}
-              </button>
-            )}
           </div>
         </div>
         {/* Onglets défilables plutôt que repliés : sept intitulés ne tiennent
@@ -559,12 +609,13 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
                 role="tab"
                 aria-selected={active}
                 onClick={() => onTabChange(t.key)}
-                className={`relative shrink-0 whitespace-nowrap px-2.5 lg:px-3 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px ${
                   active
                     ? 'border-accent text-accent-deep'
                     : 'border-transparent text-ink-soft hover:text-ink'
                 }`}
               >
+                <Icon name={t.icon} size={15} />
                 {t.label}
               </button>
             );
@@ -577,9 +628,14 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
         <div className="space-y-3">
           {accountDue > 0 && (
             <div className="card p-4 flex items-center justify-between gap-3 bg-danger/5 border border-danger/20">
-              <div>
-                <div className="text-sm font-semibold text-danger">Solde en compte à régler</div>
-                <div className="text-2xl font-semibold tracking-tight text-danger">{formatEUR(accountDue)}</div>
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 shrink-0 rounded-xl grid place-items-center bg-danger/10 text-danger">
+                  <Icon name="wallet" size={18} />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-danger">Solde en compte à régler</div>
+                  <div className="text-2xl font-semibold tracking-tight text-danger">{formatEUR(accountDue)}</div>
+                </div>
               </div>
               {canWrite && (
                 <button className="btn-primary" onClick={() => setSettleOpen(true)}>
@@ -591,15 +647,33 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
           {/* La fiche a gagné la largeur de l'ancienne colonne de menu : les
               chiffres s'y rangent en trois ou quatre au lieu de deux. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
-            <Tile value={formatEUR(totalTtc)}                       label="Total des achats" />
-            <Tile value={formatEUR(accountDue)}                     label="Montant dû (en compte)"
-                  tone={accountDue > 0 ? 'danger' : undefined} />
-            <Tile value={detail.sales.length.toString()}            label="Nombre de passages" />
-            <Tile value={formatEUR(avg)}                            label="Ticket moyen TTC" />
-            <Tile value={formatEUR(balances.credit_notes_balance)}  label="Crédits à dépenser" />
-            <Tile value={formatEUR(balances.gift_card_balance)}     label="Bons cadeaux à dépenser" />
-            <Tile value={formatEUR(detail.loyalty_points ?? 0)}     label="Solde fidélité" />
+            <Tile icon="bag"    tone="accent"                             value={formatEUR(totalTtc)}                      label="Total des achats" />
+            <Tile icon="card"   tone={accountDue > 0 ? 'danger' : 'neutral'} value={formatEUR(accountDue)}                 label="Montant dû (en compte)" />
+            <Tile icon="list"   tone="neutral"                            value={detail.sales.length.toString()}           label="Nombre de passages" />
+            <Tile icon="tag"    tone="neutral"                            value={formatEUR(avg)}                          label="Ticket moyen TTC" />
+            <Tile icon="wallet" tone="neutral"                            value={formatEUR(balances.credit_notes_balance)} label="Crédits à dépenser" />
+            <Tile icon="gift"   tone="neutral"                            value={formatEUR(balances.gift_card_balance)}    label="Bons cadeaux à dépenser" />
+            <Tile icon="star"   tone="warning"                            value={formatEUR(detail.loyalty_points ?? 0)}    label="Solde fidélité" />
           </div>
+
+          {detail.sales.length > 0 && (
+            <TicketsTable
+              sales={detail.sales}
+              link
+              limit={5}
+              header={
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                  <h3 className="font-semibold flex items-center gap-2">
+                    <Icon name="receipt" size={16} className="text-ink-soft" />
+                    Tickets ({detail.sales.length})
+                  </h3>
+                  <button onClick={() => onTabChange('tickets')} className="btn-soft h-8 px-3 text-xs whitespace-nowrap">
+                    Voir tout →
+                  </button>
+                </div>
+              }
+            />
+          )}
         </div>
       )}
 
@@ -836,12 +910,20 @@ function CreditNotesTable({ customerId }: { customerId: string }) {
   );
 }
 
-function TicketsTable({ sales, link }: { sales: CustomerDetail['sales']; link?: boolean }) {
+function TicketsTable({ sales, link, limit, header }: {
+  sales: CustomerDetail['sales']; link?: boolean;
+  /** Limite le nombre de lignes affichées (aperçu Dashboard) — sans, toutes. */
+  limit?: number;
+  /** En-tête optionnel (ex. compteur + bouton « Voir tout » sur le Dashboard). */
+  header?: React.ReactNode;
+}) {
   if (sales.length === 0) {
     return <div className="card p-8 text-center text-ink-soft text-sm">Aucun achat enregistré.</div>;
   }
+  const rows = limit != null ? sales.slice(0, limit) : sales;
   return (
     <div className="card overflow-hidden">
+      {header}
       <table className="w-full text-sm">
         <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
           <tr>
@@ -851,7 +933,7 @@ function TicketsTable({ sales, link }: { sales: CustomerDetail['sales']; link?: 
           </tr>
         </thead>
         <tbody>
-          {sales.map((s) => (
+          {rows.map((s) => (
             <tr key={s.id} className="border-t border-border">
               <td className="px-4 py-2 font-mono text-xs">
                 {link
@@ -870,13 +952,25 @@ function TicketsTable({ sales, link }: { sales: CustomerDetail['sales']; link?: 
   );
 }
 
-function Tile({ value, label, tone }: { value: string; label: string; tone?: 'danger' }) {
-  const cls = tone === 'danger' ? 'text-danger' : 'text-accent-deep';
-  const border = tone === 'danger' ? 'border-danger/40' : 'border-accent-deep/40';
+function Tile({ value, label, icon, tone = 'neutral' }: {
+  value: string; label: string; icon: IconName; tone?: 'danger' | 'warning' | 'accent' | 'neutral';
+}) {
+  const iconCls = {
+    danger:  'bg-danger/10 text-danger',
+    warning: 'bg-warning/10 text-warning',
+    accent:  'bg-accent-soft text-accent-deep',
+    neutral: 'bg-bg text-ink-soft',
+  }[tone];
+  const valueCls = tone === 'danger' ? 'text-danger' : 'text-ink';
   return (
-    <div className={`rounded-2xl border ${border} px-5 py-4 bg-white`}>
-      <div className={`text-xl font-semibold tracking-tight ${cls}`}>{value}</div>
-      <div className="text-xs text-ink-soft mt-1">{label}</div>
+    <div className="card px-4 py-3.5 flex items-center gap-3">
+      <div className={`h-10 w-10 shrink-0 rounded-xl grid place-items-center ${iconCls}`}>
+        <Icon name={icon} size={18} />
+      </div>
+      <div className="min-w-0">
+        <div className={`text-lg font-semibold tracking-tight tabular-nums truncate ${valueCls}`}>{value}</div>
+        <div className="text-xs text-ink-soft mt-0.5 truncate">{label}</div>
+      </div>
     </div>
   );
 }
