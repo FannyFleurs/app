@@ -56,9 +56,11 @@ export class ReturnService {
         cash_session_id: string;
         receipt_number: string; customer_id: string | null;
         total_ttc: string;
+        validated_today: boolean;
       }>(
         `SELECT id, status, store_id, register_id, cash_session_id, receipt_number,
-                customer_id, total_ttc
+                customer_id, total_ttc,
+                ((validated_at AT TIME ZONE 'Europe/Paris')::date = (now() AT TIME ZONE 'Europe/Paris')::date) AS validated_today
            FROM sales WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
         [args.saleId, args.organizationId],
       );
@@ -318,8 +320,23 @@ export class ReturnService {
       // c'est la session de la boutique (le poste courant a pu rejoindre le
       // fonds d'un autre poste). Repli sur la session d'origine si aucune n'est
       // ouverte.
+      //
+      // Retour TOTAL réglé en espèces LE JOUR MÊME que la vente : AUCUNE
+      // sortie de caisse n'est écrite (même règle que SaleCancelService.
+      // cancelSale — voir ce fichier et sale-cancel-cash-expected.test.ts).
+      // La vente passe alors en 'cancelled_by_credit_note' et sort donc déjà
+      // de la somme des ventes espèces du jour (closure-preview.ts,
+      // day-report.ts, ClosingService.sealDaily ne comptent que les ventes
+      // 'validated') : cette exclusion suffit À ELLE SEULE à neutraliser
+      // l'effet de la vente. Écrire EN PLUS une sortie reviendrait à
+      // soustraire deux fois la même somme (écart fantôme constaté : les
+      // espèces attendues retombaient sous le fond de caisse). Pour un
+      // retour PARTIEL (la vente reste 'validated', jamais exclue) ou un
+      // retour d'une vente d'un AUTRE jour (déjà hors du calcul du jour), la
+      // sortie reste nécessaire : comportement inchangé.
+      const skipCashMovement = isFullReturn && sale.validated_today;
       let cashSessionId: string | null = null;
-      if (refundLines.some((r) => r.method === 'cash')) {
+      if (!skipCashMovement && refundLines.some((r) => r.method === 'cash')) {
         const shared = await isSharedFloat(args.organizationId, sale.store_id, client);
         const openId = await CashSessionService.resolveOpenSessionId({
           storeId: sale.store_id,

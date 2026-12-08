@@ -171,11 +171,17 @@ export async function computeClosurePreview(storeId: string, date: string): Prom
   const cashOuts = Number(cashBd.rows[0]?.outs ?? 0);
 
   // Espèces RÉELLEMENT entrées dans le tiroir.
-  // On inclut les ventes annulées après validation : l'argent est bien entré,
-  // et sa restitution est tracée par un mouvement « out » (« Annulation
-  // vente … ») déjà compté dans `cashOuts`. Ne retenir que la sortie
-  // reviendrait à retirer deux fois la même somme et à afficher un écart
-  // fantôme (une vente de 2 € encaissée puis annulée donnait −2 € attendus).
+  // Une vente espèces annulée LE JOUR MÊME (cancelled_by_credit_note) est
+  // exclue ici, SANS mouvement de caisse compensatoire : SaleCancelService
+  // n'écrit alors AUCUNE sortie « Annulation vente » pour une annulation du
+  // jour même (voir sale-cancel-service.ts et le test
+  // sale-cancel-cash-expected.test.ts) — l'exclusion suffit à elle seule à
+  // neutraliser l'effet de la vente (retour exact au fond de caisse). Inclure
+  // ces ventes ici, SANS la sortie correspondante, gonflerait les espèces
+  // attendues du montant annulé (écart fantôme), ce qui a été constaté et
+  // corrigé — voir ReturnService.createCreditNote, qui applique la même
+  // règle pour un retour TOTAL réglé en espèces le jour même (sortie de
+  // caisse sautée, exclusion seule suffisante).
   // Distinct de `payments` ci-dessus, qui sert à la réconciliation du CA et
   // ne doit, lui, contenir que les ventes valides.
   const cashInFromSales = await query<{ total: string }>(
@@ -184,7 +190,7 @@ export async function computeClosurePreview(storeId: string, date: string): Prom
        JOIN sales s ON s.id = p.sale_id
       WHERE s.store_id = $1
         AND p.method = 'cash'
-        AND s.status IN ('validated', 'cancelled_by_credit_note')
+        AND s.status = 'validated'
         AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date = $2::date
         AND ($3::timestamptz IS NULL OR s.validated_at > $3)`,
     [storeId, date, periodStart],
