@@ -30,38 +30,60 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [methods, setMethods] = useState<PayMethod[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
+  // Un échec (réseau, 500 côté serveur…) laissait jusqu'ici le champ TVA
+  // bloqué indéfiniment : vide (aucune option reçue) ET désactivé pour
+  // toujours (le flag de chargement ne retombait jamais à false, faute de
+  // try/finally). On rend l'échec visible, avec un bouton pour refaire
+  // l'essai, plutôt qu'un champ muet qui ne répond plus.
+  const [taxRatesError, setTaxRatesError] = useState(false);
+  const [taxRatesReloadKey, setTaxRatesReloadKey] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ saleId: string; receiptNumber: string } | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       setLoadingOptions(true);
-      const r = await fetch('/api/tax-rates');
-      if (r.ok) {
+      setTaxRatesError(false);
+      try {
+        const r = await fetch('/api/tax-rates');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
         const rows = (j.tax_rates ?? []) as TaxRate[];
+        if (cancelled) return;
         setTaxRates(rows);
         setTaxRateCode((prev) => prev || rows.find((t) => t.is_default)?.code || rows[0]?.code || '');
+      } catch {
+        if (!cancelled) setTaxRatesError(true);
+      } finally {
+        if (!cancelled) setLoadingOptions(false);
       }
-      setLoadingOptions(false);
     })();
-  }, []);
+    return () => { cancelled = true; };
+  }, [taxRatesReloadKey]);
 
   useEffect(() => {
     if (!storeId) return;
+    let cancelled = false;
     void (async () => {
-      const r = await fetch(`/api/payment-methods?store_id=${storeId}`);
-      if (r.ok) {
+      try {
+        const r = await fetch(`/api/payment-methods?store_id=${storeId}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
         const list = ((j.methods ?? []) as PayMethod[])
           .filter((m) => m.is_active && ALLOWED_KINDS.has(m.kind))
           .sort((a, b) => a.position - b.position);
+        if (cancelled) return;
         setMethods(list);
         setMethod((prev) => (list.some((m) => m.kind === prev) ? prev : (list.find((m) => m.kind === 'transfer')?.kind ?? list[0]?.kind ?? 'transfer')));
+      } catch {
+        // Repli silencieux : le bloc « Mode de règlement » affiche déjà un
+        // message quand `methods` reste vide (configuration ou échec réseau).
       }
     })();
+    return () => { cancelled = true; };
   }, [storeId]);
 
   const amountNum = Number(amount.replace(',', '.'));
@@ -135,14 +157,26 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
               </label>
               <label className="block text-sm">
                 <span className="text-ink-soft">Taux de TVA</span>
-                <select
-                  className="input h-11 w-full mt-1" value={taxRateCode}
-                  onChange={(e) => setTaxRateCode(e.target.value)} disabled={loadingOptions}
-                >
-                  {taxRates.map((t) => (
-                    <option key={t.id} value={t.code}>{t.label} ({formatRate(t.rate)}%)</option>
-                  ))}
-                </select>
+                {taxRatesError ? (
+                  <div className="mt-1 flex items-center gap-2">
+                    <p className="text-xs text-danger flex-1">Échec du chargement.</p>
+                    <button
+                      type="button" className="btn-soft h-9 px-3 text-xs whitespace-nowrap"
+                      onClick={() => setTaxRatesReloadKey((k) => k + 1)}
+                    >
+                      Réessayer
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    className="input h-11 w-full mt-1" value={taxRateCode}
+                    onChange={(e) => setTaxRateCode(e.target.value)} disabled={loadingOptions}
+                  >
+                    {taxRates.map((t) => (
+                      <option key={t.id} value={t.code}>{t.label} ({formatRate(t.rate)}%)</option>
+                    ))}
+                  </select>
+                )}
               </label>
             </div>
 
