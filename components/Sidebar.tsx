@@ -41,6 +41,10 @@ export const SIDEBAR_ITEMS: SidebarItem[] = [
   // boutique une fois pour toutes. On ne l'ouvre pas depuis une autre page.
   { href: '/invoices',     label: 'Factures',             icon: 'invoices',     group: 'Vente',    perm: 'customers.read' },
   { href: '/billing',      label: 'Facturation',          icon: 'invoices',     group: 'Vente',    perm: 'customers.read', boOnly: true },
+  // Acompte/solde d'une prestation (ex. mariage) réglé par virement : la
+  // caisse virtuelle de la boutique choisie encaisse sans poste physique,
+  // donc sans intérêt depuis la caisse elle-même — back-office uniquement.
+  { href: '/remote-checkout', label: 'Encaissement à distance', icon: 'transfer', group: 'Vente', perm: 'invoices.create', boOnly: true },
   { href: '/vouchers',     label: 'Avoirs & cartes cadeaux', icon: 'loyalty',    group: 'Vente',    perm: 'pos.use' },
   // Relation
   { href: '/customers',    label: 'Clients',              icon: 'customers',    group: 'Relation', perm: 'customers.read' },
