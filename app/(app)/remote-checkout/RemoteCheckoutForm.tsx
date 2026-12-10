@@ -6,6 +6,13 @@ import PageHeader from '@/components/PageHeader';
 interface TaxRate { id: string; code: string; label: string; rate: number; is_default: boolean }
 interface PayMethod { kind: string; label: string; is_active: boolean; position: number }
 
+// `tax_rates.rate` est un NUMERIC Postgres : il revient en JSON avec ses
+// décimales de stockage (ex. "10.000"), jamais la valeur « propre » qu'on
+// veut afficher (10 %).
+function formatRate(rate: number): string {
+  return Number(rate).toString();
+}
+
 // Modes pertinents pour un encaissement SANS caisse ouverte : les espèces
 // supposent un tiroir physique, qui n'existe pas ici ; carte cadeau/avoir et
 // « en compte » supposent une fiche client, qu'on exclut délibérément (les
@@ -81,8 +88,12 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
     }
   }
 
+  const selectedStore = stores.find((s) => s.id === storeId) ?? null;
+  const selectedMethod = methods.find((m) => m.kind === method) ?? null;
+  const selectedTax = taxRates.find((t) => t.code === taxRateCode) ?? null;
+
   return (
-    <div className="p-6 md:p-8 space-y-5 max-w-2xl">
+    <div className="p-6 md:p-8 space-y-6">
       <PageHeader
         title="Encaissement à distance"
         subtitle="Acompte ou solde d'une prestation (ex. fleurissement mariage) réglé par virement — sans se connecter à la caisse de la boutique."
@@ -91,96 +102,139 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
       {stores.length === 0 ? (
         <p className="text-sm text-ink-soft">Aucune boutique accessible.</p>
       ) : (
-        <div className="card p-5 space-y-4">
-          <label className="block text-sm">
-            <span className="text-ink-soft">Boutique</span>
-            <select className="input h-11 w-full mt-1" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-              {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
+          {/* Colonne principale — le formulaire */}
+          <div className="card p-6 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <label className="block text-sm">
+                <span className="text-ink-soft">Boutique</span>
+                <select className="input h-11 w-full mt-1" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
+                  {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </label>
 
-          <label className="block text-sm">
-            <span className="text-ink-soft">Libellé</span>
-            <input
-              className="input h-11 w-full mt-1" placeholder="Ex. Acompte mariage, Solde…"
-              value={label} onChange={(e) => setLabel(e.target.value)}
-            />
-            <span className="mt-1 block text-xs text-ink-soft">
-              Texte libre : ce n&apos;est pas un article du catalogue, et aucune fiche client n&apos;est créée.
-            </span>
-          </label>
+              <label className="block text-sm">
+                <span className="text-ink-soft">Libellé</span>
+                <input
+                  className="input h-11 w-full mt-1" placeholder="Ex. Acompte mariage, Solde…"
+                  value={label} onChange={(e) => setLabel(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="-mt-3 text-xs text-ink-soft">
+              Le libellé est un texte libre : ce n&apos;est pas un article du catalogue, et aucune fiche client n&apos;est créée.
+            </p>
 
-          <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <label className="block text-sm">
+                <span className="text-ink-soft">Montant TTC (€)</span>
+                <input
+                  className="input h-11 w-full mt-1 text-right tabular-nums" inputMode="decimal"
+                  placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)}
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="text-ink-soft">Taux de TVA</span>
+                <select
+                  className="input h-11 w-full mt-1" value={taxRateCode}
+                  onChange={(e) => setTaxRateCode(e.target.value)} disabled={loadingOptions}
+                >
+                  {taxRates.map((t) => (
+                    <option key={t.id} value={t.code}>{t.label} ({formatRate(t.rate)}%)</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="text-sm">
+              <span className="text-ink-soft">Mode de règlement</span>
+              <div className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {methods.map((m) => (
+                  <button
+                    key={m.kind}
+                    type="button"
+                    aria-pressed={method === m.kind}
+                    onClick={() => setMethod(m.kind)}
+                    className={`h-11 rounded-xl border px-3 text-sm font-medium transition-colors ${
+                      method === m.kind
+                        ? 'border-transparent text-white shadow-sm'
+                        : 'border-border hover:bg-gray-50 text-ink'
+                    }`}
+                    style={method === m.kind ? { backgroundColor: 'var(--primary)' } : undefined}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+                {methods.length === 0 && storeId && (
+                  <p className="text-xs text-ink-soft col-span-full">Aucun mode de règlement éligible configuré pour cette boutique.</p>
+                )}
+              </div>
+            </div>
+
             <label className="block text-sm">
-              <span className="text-ink-soft">Montant TTC (€)</span>
+              <span className="text-ink-soft">Référence (facultatif)</span>
               <input
-                className="input h-11 w-full mt-1 text-right tabular-nums" inputMode="decimal"
-                placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)}
+                className="input h-11 w-full mt-1 sm:max-w-sm" placeholder="Ex. référence du virement"
+                value={reference} onChange={(e) => setReference(e.target.value)}
               />
             </label>
-            <label className="block text-sm">
-              <span className="text-ink-soft">Taux de TVA</span>
-              <select
-                className="input h-11 w-full mt-1" value={taxRateCode}
-                onChange={(e) => setTaxRateCode(e.target.value)} disabled={loadingOptions}
-              >
-                {taxRates.map((t) => (
-                  <option key={t.id} value={t.code}>{t.label} ({t.rate}%)</option>
-                ))}
-              </select>
-            </label>
-          </div>
 
-          <div className="text-sm">
-            <span className="text-ink-soft">Mode de règlement</span>
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              {methods.map((m) => (
-                <button
-                  key={m.kind}
-                  type="button"
-                  aria-pressed={method === m.kind}
-                  onClick={() => setMethod(m.kind)}
-                  className={`h-11 rounded-xl border px-3 text-sm font-medium transition-colors ${
-                    method === m.kind
-                      ? 'border-transparent text-white shadow-sm'
-                      : 'border-border hover:bg-gray-50 text-ink'
-                  }`}
-                  style={method === m.kind ? { backgroundColor: 'var(--primary)' } : undefined}
+            {error && <p className="text-sm text-danger">{error}</p>}
+            {success && (
+              <div className="rounded-xl bg-success/10 px-3 py-2 text-sm text-success flex items-center justify-between gap-3">
+                <span>Encaissé — ticket {success.receiptNumber}.</span>
+                <a
+                  href={`/api/receipts/by-sale/${success.saleId}/pdf`} target="_blank" rel="noreferrer"
+                  className="font-medium underline whitespace-nowrap"
                 >
-                  {m.label}
-                </button>
-              ))}
-              {methods.length === 0 && storeId && (
-                <p className="text-xs text-ink-soft col-span-2">Aucun mode de règlement éligible configuré pour cette boutique.</p>
-              )}
+                  Voir le ticket
+                </a>
+              </div>
+            )}
+
+            <div className="flex justify-end pt-1">
+              <button className="btn-primary h-11 px-5" disabled={busy || !canSubmit} onClick={() => void submit()}>
+                {busy ? '…' : 'Encaisser'}
+              </button>
             </div>
           </div>
 
-          <label className="block text-sm">
-            <span className="text-ink-soft">Référence (facultatif)</span>
-            <input
-              className="input h-11 w-full mt-1" placeholder="Ex. référence du virement"
-              value={reference} onChange={(e) => setReference(e.target.value)}
-            />
-          </label>
-
-          {error && <p className="text-sm text-danger">{error}</p>}
-          {success && (
-            <div className="rounded-xl bg-success/10 px-3 py-2 text-sm text-success flex items-center justify-between gap-3">
-              <span>Encaissé — ticket {success.receiptNumber}.</span>
-              <a
-                href={`/api/receipts/by-sale/${success.saleId}/pdf`} target="_blank" rel="noreferrer"
-                className="font-medium underline whitespace-nowrap"
-              >
-                Voir le ticket
-              </a>
-            </div>
-          )}
-
-          <div className="flex justify-end">
-            <button className="btn-primary h-11 px-5" disabled={busy || !canSubmit} onClick={() => void submit()}>
-              {busy ? '…' : 'Encaisser'}
-            </button>
+          {/* Colonne latérale — récapitulatif avant validation */}
+          <div className="card p-6 space-y-4 lg:sticky lg:top-6">
+            <h3 className="font-semibold">Récapitulatif</h3>
+            <dl className="space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-soft">Boutique</dt>
+                <dd className="font-medium text-right truncate">{selectedStore?.name ?? '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-soft">Libellé</dt>
+                <dd className="font-medium text-right truncate">{label.trim() || '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-soft">Montant TTC</dt>
+                <dd className="font-semibold text-right tabular-nums">
+                  {Number.isFinite(amountNum) && amountNum > 0 ? amountNum.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }) : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-soft">TVA</dt>
+                <dd className="font-medium text-right">{selectedTax ? `${formatRate(selectedTax.rate)}%` : '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-soft">Règlement</dt>
+                <dd className="font-medium text-right">{selectedMethod?.label ?? '—'}</dd>
+              </div>
+              {reference.trim() && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-ink-soft">Référence</dt>
+                  <dd className="font-medium text-right truncate">{reference.trim()}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="pt-3 border-t border-border text-xs text-ink-soft">
+              Crée une vente scellée sur la caisse « Commandes automatiques » de cette boutique, visible ensuite dans Ventes et Ma journée.
+            </p>
           </div>
         </div>
       )}
