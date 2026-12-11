@@ -175,10 +175,13 @@ export async function computeDayReport(opts: {
           WHERE s.store_id=$2 AND s.organization_id=$1 AND s.status='validated' AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date=$3::date
           GROUP BY p.method, p.label ORDER BY SUM(p.amount) DESC`, [...P]),
       query<{ name: string; ttc: string }>(
-        `SELECT COALESCE(u.full_name,'—') name, SUM(s.total_ttc)::text ttc
-           FROM sales s LEFT JOIN users u ON u.id=s.user_id
+        // Sourcé sur sale_lines (pas sales.total_ttc), même raison que `totals`
+        // ci-dessus : sales.total_ttc inclut l'émission de carte cadeau, hors CA.
+        `SELECT COALESCE(u.full_name,'—') name, SUM(sl.line_ttc)::text ttc
+           FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id LEFT JOIN users u ON u.id=s.user_id
           WHERE s.store_id=$2 AND s.organization_id=$1 AND s.status='validated' AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date=$3::date
-          GROUP BY u.full_name ORDER BY SUM(s.total_ttc) DESC`, [...P]),
+            AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'
+          GROUP BY u.full_name ORDER BY SUM(sl.line_ttc) DESC`, [...P]),
       query<{ name: string; ttc: string }>(
         `SELECT COALESCE(c.name,'Sans catégorie') name, SUM(sl.line_ttc)::text ttc
            FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
@@ -189,9 +192,12 @@ export async function computeDayReport(opts: {
             AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'
           GROUP BY COALESCE(c.name,'Sans catégorie') ORDER BY name`, [...P]),
       query<{ mode: string | null; ttc: string }>(
-        `SELECT s.delivery_info->>'pickup_or_delivery' mode, SUM(s.total_ttc)::text ttc
-           FROM sales s
+        // Même correction que `by_vendor` ci-dessus : exclut l'émission de
+        // carte cadeau, qui gonflerait ce total au-delà du CA réel.
+        `SELECT s.delivery_info->>'pickup_or_delivery' mode, SUM(sl.line_ttc)::text ttc
+           FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
           WHERE s.store_id=$2 AND s.organization_id=$1 AND s.status='validated' AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date=$3::date
+            AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'
           GROUP BY s.delivery_info->>'pickup_or_delivery'`, [...P]),
       query<{ revenue: string; cost: string; lines_with_cost: string }>(
         `SELECT COALESCE(SUM(CASE WHEN p.purchase_price_ht>0 THEN sl.line_ht ELSE 0 END),0)::text revenue,
