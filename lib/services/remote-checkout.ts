@@ -31,8 +31,10 @@ export interface RemoteCheckoutInput {
   label: string;
   /** Montant TTC encaissé. */
   amountTtc: number;
-  /** Code d'un taux de TVA actif de l'organisation (ex. "TVA20"). */
-  taxRateCode: string;
+  /** Catégorie choisie — fixe la TVA appliquée (son taux par défaut), et
+   *  sert aussi à ventiler correctement cet encaissement par famille dans
+   *  les rapports (CA par catégorie), plutôt que de retomber sur « Divers ». */
+  categoryId: string;
   method: 'card' | 'check' | 'transfer' | 'other';
   /** Référence libre (ex. référence de virement bancaire). */
   reference?: string | null;
@@ -43,20 +45,48 @@ export interface RemoteCheckoutResult {
   receiptNumber: string;
 }
 
-/** Catégorie "Divers" de l'organisation, créée au besoin — même repli que
- *  resolveCategoryId dans order-intake.ts, pour qu'une ligne sans produit
- *  reste comptée dans les ventilations par catégorie. */
-async function resolveDiversCategoryId(organizationId: string): Promise<string> {
-  const existing = await query<{ id: string }>(
-    `SELECT id FROM product_categories WHERE organization_id = $1 AND LOWER(TRIM(name)) = 'divers' LIMIT 1`,
+/**
+ * TVA appliquée à partir d'une catégorie — même ordre de priorité que
+ * resolveCategoryId/categoryDefaultTax dans order-intake.ts (la catégorie a
+ * normalement son propre taux par défaut — fiche catégorie, migration 0078 —
+ * sinon le défaut DE LA BOUTIQUE — settings `tax:<storeId>` — sinon le défaut
+ * de l'organisation).
+ */
+async function resolveTaxRateForCategory(
+  organizationId: string, storeId: string, categoryId: string,
+): Promise<{ rate: number; code: string }> {
+  const cat = await query<{ id: string; default_tax_rate_id: string | null }>(
+    `SELECT id, default_tax_rate_id FROM product_categories
+      WHERE id = $1 AND organization_id = $2 AND is_active = TRUE`,
+    [categoryId, organizationId],
+  );
+  if (cat.rowCount === 0) throw new Error('CATEGORY_NOT_FOUND');
+  const defaultTaxRateId = cat.rows[0]!.default_tax_rate_id;
+
+  if (defaultTaxRateId) {
+    const own = await query<{ rate: string; code: string }>(
+      `SELECT rate::text, code FROM tax_rates WHERE id = $1 AND organization_id = $2`,
+      [defaultTaxRateId, organizationId],
+    );
+    if (own.rowCount && own.rows[0]) return { rate: Number(own.rows[0].rate), code: own.rows[0].code };
+  }
+
+  const rates = await query<{ code: string; rate: string; is_default: boolean }>(
+    `SELECT code, rate::text, is_default FROM tax_rates
+      WHERE organization_id = $1 AND is_active = TRUE
+      ORDER BY is_default DESC, rate DESC`,
     [organizationId],
   );
-  if (existing.rows[0]) return existing.rows[0].id;
-  const created = await query<{ id: string }>(
-    `INSERT INTO product_categories (organization_id, name) VALUES ($1, 'Divers') RETURNING id`,
-    [organizationId],
+  if (rates.rowCount === 0) throw new Error('TAX_RATE_NOT_FOUND');
+
+  const storeTax = await query<{ value: { default_code?: string | null } }>(
+    `SELECT value FROM settings WHERE organization_id = $1 AND key = $2`,
+    [organizationId, `tax:${storeId}`],
   );
-  return created.rows[0]!.id;
+  const storeDefaultCode = storeTax.rows[0]?.value?.default_code ?? null;
+  const match = storeDefaultCode ? rates.rows.find((r) => r.code === storeDefaultCode) : null;
+  const chosen = match ?? rates.rows.find((r) => r.is_default) ?? rates.rows[0]!;
+  return { rate: Number(chosen.rate), code: chosen.code };
 }
 
 export async function createRemoteCheckoutSale(input: RemoteCheckoutInput): Promise<RemoteCheckoutResult> {
@@ -65,15 +95,9 @@ export async function createRemoteCheckoutSale(input: RemoteCheckoutInput): Prom
   const amount = Number(input.amountTtc);
   if (!Number.isFinite(amount) || amount <= 0) throw new Error('AMOUNT_INVALID');
 
-  const rateRes = await query<{ rate: string }>(
-    `SELECT rate::text FROM tax_rates
-      WHERE organization_id = $1 AND code = $2 AND is_active = TRUE`,
-    [input.organizationId, input.taxRateCode],
+  const { rate: taxRate, code: taxRateCode } = await resolveTaxRateForCategory(
+    input.organizationId, input.storeId, input.categoryId,
   );
-  if (rateRes.rowCount === 0) throw new Error('TAX_RATE_NOT_FOUND');
-  const taxRate = Number(rateRes.rows[0]!.rate);
-
-  const categoryId = await resolveDiversCategoryId(input.organizationId);
 
   // Caisse virtuelle de LA boutique choisie : permanente, jamais liée à un
   // appareil — c'est elle qui rend possible l'encaissement sans s'y connecter.
@@ -96,8 +120,8 @@ export async function createRemoteCheckoutSale(input: RemoteCheckoutInput): Prom
   });
 
   await SaleService.setLines(saleId, input.organizationId, [{
-    label, unit_price_ttc: amount, quantity: 1, tax_rate: taxRate, tax_rate_code: input.taxRateCode,
-    category_id: categoryId, metadata: { remote_checkout: true },
+    label, unit_price_ttc: amount, quantity: 1, tax_rate: taxRate, tax_rate_code: taxRateCode,
+    category_id: input.categoryId, metadata: { remote_checkout: true },
   }]);
 
   const payments: SalePaymentInput[] = [{
@@ -113,7 +137,10 @@ export async function createRemoteCheckoutSale(input: RemoteCheckoutInput): Prom
   await audit({
     organizationId: input.organizationId, userId: input.userId,
     action: 'remote_checkout.create', entityType: 'sale', entityId: saleId,
-    payload: { store_id: input.storeId, label, amount, method: input.method, reference: input.reference ?? null },
+    payload: {
+      store_id: input.storeId, label, amount, category_id: input.categoryId,
+      tax_rate_code: taxRateCode, method: input.method, reference: input.reference ?? null,
+    },
   });
 
   return { saleId, receiptNumber: out.receiptNumber };

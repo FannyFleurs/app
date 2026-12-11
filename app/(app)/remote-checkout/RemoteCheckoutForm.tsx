@@ -5,6 +5,7 @@ import PageHeader from '@/components/PageHeader';
 
 interface TaxRate { id: string; code: string; label: string; rate: number; is_default: boolean }
 interface PayMethod { kind: string; label: string; is_active: boolean; position: number }
+interface Category { id: string; name: string; default_tax_rate_id: string | null }
 
 // `tax_rates.rate` est un NUMERIC Postgres : il revient en JSON avec ses
 // décimales de stockage (ex. "10.000"), jamais la valeur « propre » qu'on
@@ -23,46 +24,66 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
   const [storeId, setStoreId] = useState(stores[0]?.id ?? '');
   const [label, setLabel] = useState('');
   const [amount, setAmount] = useState('');
-  const [taxRateCode, setTaxRateCode] = useState('');
+  const [categoryId, setCategoryId] = useState('');
   const [method, setMethod] = useState<string>('transfer');
   const [reference, setReference] = useState('');
 
+  const [categories, setCategories] = useState<Category[]>([]);
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [methods, setMethods] = useState<PayMethod[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
+  const [loadingCategories, setLoadingCategories] = useState(true);
   // Un échec (réseau, 500 côté serveur…) laissait jusqu'ici le champ TVA
   // bloqué indéfiniment : vide (aucune option reçue) ET désactivé pour
   // toujours (le flag de chargement ne retombait jamais à false, faute de
-  // try/finally). On rend l'échec visible, avec un bouton pour refaire
-  // l'essai, plutôt qu'un champ muet qui ne répond plus.
-  const [taxRatesError, setTaxRatesError] = useState(false);
-  const [taxRatesReloadKey, setTaxRatesReloadKey] = useState(0);
+  // try/finally). Même soin ici pour la catégorie, qui a pris sa place et
+  // porte le même risque : on rend l'échec visible, avec un bouton pour
+  // refaire l'essai, plutôt qu'un champ muet qui ne répond plus.
+  const [categoriesError, setCategoriesError] = useState(false);
+  const [categoriesReloadKey, setCategoriesReloadKey] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ saleId: string; receiptNumber: string } | null>(null);
 
+  // Taux applicables : chargés uniquement pour afficher le « (X %) » à côté
+  // de chaque catégorie qui a son propre taux par défaut — purement indicatif,
+  // la TVA réellement appliquée est toujours résolue côté serveur (catégorie
+  // → à défaut taux par défaut de la boutique → à défaut de l'organisation,
+  // voir lib/services/remote-checkout.ts). Un échec ici n'empêche donc pas
+  // d'encaisser : on affiche juste les catégories sans ce détail.
   useEffect(() => {
-    let cancelled = false;
     void (async () => {
-      setLoadingOptions(true);
-      setTaxRatesError(false);
       try {
         const r = await fetch('/api/tax-rates');
+        if (!r.ok) return;
+        const j = await r.json();
+        setTaxRates((j.tax_rates ?? []) as TaxRate[]);
+      } catch { /* purement indicatif, voir commentaire ci-dessus */ }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!storeId) return;
+    let cancelled = false;
+    void (async () => {
+      setLoadingCategories(true);
+      setCategoriesError(false);
+      try {
+        const r = await fetch(`/api/categories?store_id=${storeId}`);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const j = await r.json();
-        const rows = (j.tax_rates ?? []) as TaxRate[];
+        const rows = (j.categories ?? []) as Category[];
         if (cancelled) return;
-        setTaxRates(rows);
-        setTaxRateCode((prev) => prev || rows.find((t) => t.is_default)?.code || rows[0]?.code || '');
+        setCategories(rows);
+        setCategoryId((prev) => (rows.some((c) => c.id === prev) ? prev : (rows[0]?.id ?? '')));
       } catch {
-        if (!cancelled) setTaxRatesError(true);
+        if (!cancelled) setCategoriesError(true);
       } finally {
-        if (!cancelled) setLoadingOptions(false);
+        if (!cancelled) setLoadingCategories(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [taxRatesReloadKey]);
+  }, [storeId, categoriesReloadKey]);
 
   useEffect(() => {
     if (!storeId) return;
@@ -87,7 +108,7 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
   }, [storeId]);
 
   const amountNum = Number(amount.replace(',', '.'));
-  const canSubmit = !!storeId && label.trim().length > 0 && Number.isFinite(amountNum) && amountNum > 0 && !!taxRateCode && !!method;
+  const canSubmit = !!storeId && label.trim().length > 0 && Number.isFinite(amountNum) && amountNum > 0 && !!categoryId && !!method;
 
   async function submit() {
     if (!canSubmit) return;
@@ -96,7 +117,7 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         store_id: storeId, label: label.trim(), amount_ttc: amountNum,
-        tax_rate_code: taxRateCode, method, reference: reference.trim() || undefined,
+        category_id: categoryId, method, reference: reference.trim() || undefined,
       }),
     });
     setBusy(false);
@@ -110,9 +131,18 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
     }
   }
 
+  // Taux affiché à côté d'une catégorie qui a le sien en propre —
+  // simple reflet des taux chargés plus haut, jamais la valeur qui sera
+  // réellement appliquée si la catégorie n'en a pas (résolution serveur).
+  function categoryRateHint(c: Category): string | null {
+    if (!c.default_tax_rate_id) return null;
+    const t = taxRates.find((x) => x.id === c.default_tax_rate_id);
+    return t ? `${formatRate(t.rate)}%` : null;
+  }
+
   const selectedStore = stores.find((s) => s.id === storeId) ?? null;
   const selectedMethod = methods.find((m) => m.kind === method) ?? null;
-  const selectedTax = taxRates.find((t) => t.code === taxRateCode) ?? null;
+  const selectedCategory = categories.find((c) => c.id === categoryId) ?? null;
 
   return (
     <div className="p-6 md:p-8 space-y-6">
@@ -156,27 +186,32 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
                 />
               </label>
               <label className="block text-sm">
-                <span className="text-ink-soft">Taux de TVA</span>
-                {taxRatesError ? (
+                <span className="text-ink-soft">Catégorie</span>
+                {categoriesError ? (
                   <div className="mt-1 flex items-center gap-2">
                     <p className="text-xs text-danger flex-1">Échec du chargement.</p>
                     <button
                       type="button" className="btn-soft h-9 px-3 text-xs whitespace-nowrap"
-                      onClick={() => setTaxRatesReloadKey((k) => k + 1)}
+                      onClick={() => setCategoriesReloadKey((k) => k + 1)}
                     >
                       Réessayer
                     </button>
                   </div>
                 ) : (
                   <select
-                    className="input h-11 w-full mt-1" value={taxRateCode}
-                    onChange={(e) => setTaxRateCode(e.target.value)} disabled={loadingOptions}
+                    className="input h-11 w-full mt-1" value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)} disabled={loadingCategories}
                   >
-                    {taxRates.map((t) => (
-                      <option key={t.id} value={t.code}>{t.label} ({formatRate(t.rate)}%)</option>
-                    ))}
+                    {categories.length === 0 && <option value="">—</option>}
+                    {categories.map((c) => {
+                      const hint = categoryRateHint(c);
+                      return <option key={c.id} value={c.id}>{c.name}{hint ? ` (${hint})` : ''}</option>;
+                    })}
                   </select>
                 )}
+                <span className="mt-1 block text-xs text-ink-soft">
+                  Fixe la TVA appliquée : celle par défaut de la catégorie, sinon celle de la boutique.
+                </span>
               </label>
             </div>
 
@@ -252,8 +287,8 @@ export default function RemoteCheckoutForm({ stores }: { stores: { id: string; n
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-ink-soft">TVA</dt>
-                <dd className="font-medium text-right">{selectedTax ? `${formatRate(selectedTax.rate)}%` : '—'}</dd>
+                <dt className="text-ink-soft">Catégorie</dt>
+                <dd className="font-medium text-right truncate">{selectedCategory?.name ?? '—'}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-ink-soft">Règlement</dt>

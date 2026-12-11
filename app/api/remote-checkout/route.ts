@@ -9,7 +9,7 @@ const schema = z.object({
   store_id: z.string().uuid(),
   label: z.string().trim().min(1).max(200),
   amount_ttc: z.number().positive().max(100000),
-  tax_rate_code: z.string().min(1).max(20),
+  category_id: z.string().uuid(),
   method: z.enum(['card', 'check', 'transfer', 'other']),
   reference: z.string().trim().max(200).optional(),
 });
@@ -17,7 +17,8 @@ const schema = z.object({
 const ERR: Record<string, { status: number; message: string }> = {
   LABEL_REQUIRED: { status: 400, message: 'Libellé requis.' },
   AMOUNT_INVALID: { status: 400, message: 'Montant invalide.' },
-  TAX_RATE_NOT_FOUND: { status: 400, message: 'Taux de TVA introuvable ou inactif.' },
+  CATEGORY_NOT_FOUND: { status: 400, message: 'Catégorie introuvable ou inactive.' },
+  TAX_RATE_NOT_FOUND: { status: 400, message: 'Aucun taux de TVA actif configuré pour cette organisation.' },
   STORE_NOT_FOUND: { status: 404, message: 'Boutique introuvable.' },
 };
 
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
       storeId: d.store_id,
       label: d.label,
       amountTtc: d.amount_ttc,
-      taxRateCode: d.tax_rate_code,
+      categoryId: d.category_id,
       method: d.method,
       reference: d.reference,
     });
