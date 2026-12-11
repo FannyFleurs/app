@@ -183,7 +183,8 @@ export async function computeDayReport(opts: {
         `SELECT COALESCE(c.name,'Sans catégorie') name, SUM(sl.line_ttc)::text ttc
            FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
            LEFT JOIN products p ON p.id=sl.product_id
-           LEFT JOIN product_categories c ON c.id=p.category_id
+           -- Ligne sans produit (encaissement à distance, commande web/OGF) : catégorie sl.category_id.
+           LEFT JOIN product_categories c ON c.id=COALESCE(p.category_id, sl.category_id)
           WHERE s.store_id=$2 AND s.organization_id=$1 AND s.status='validated' AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date=$3::date
             AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'
           GROUP BY COALESCE(c.name,'Sans catégorie') ORDER BY name`, [...P]),
