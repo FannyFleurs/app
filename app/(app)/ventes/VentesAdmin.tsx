@@ -13,6 +13,8 @@ interface SaleRow {
   id: string;
   receipt_number: string;
   total_ttc: string;
+  /** CA réel (total_ttc sans l'émission de carte cadeau) — voir /api/sales/today. */
+  ca_ttc: string;
   total_discount: string;
   validated_at: string;
   status: string;
@@ -78,7 +80,7 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
 
   const summary = useMemo(() => {
     let total = 0;
-    for (const s of sales) if (s.status === 'validated') total += Number(s.total_ttc);
+    for (const s of sales) if (s.status === 'validated') total += Number(s.ca_ttc);
     return { count: sales.length, total: Number(total.toFixed(2)) };
   }, [sales]);
 

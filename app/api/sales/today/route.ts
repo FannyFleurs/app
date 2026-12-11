@@ -49,6 +49,12 @@ export async function GET(req: Request) {
   // On liste aussi les ventes annulées par avoir (retour total) : elles
   // doivent rester visibles dans la journée, marquées « Annulée », au lieu
   // de disparaître. refunded_total = somme des avoirs émis sur la vente.
+  //
+  // ca_ttc/ca_ht/ca_tva : total_ttc/ht/tva EXCLUT l'émission de carte cadeau
+  // (une dette envers le client, pas du CA — voir lib/analytics/gift-card-ca.ts).
+  // total_ttc reste tel quel pour l'affichage du ticket (ce qui a été payé) ;
+  // ca_ttc est ce que les écrans doivent sommer pour un total de CA, pour
+  // rester cohérent avec /api/reports/day et les rapports BO/CA.
   const { rows } = await query(
     `SELECT s.id, s.receipt_number, s.total_ttc::text, s.total_ht::text,
             s.total_tva::text, s.total_discount::text, s.validated_at,
@@ -57,7 +63,13 @@ export async function GET(req: Request) {
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer,
             (c.id IS NOT NULL AND c.created_at >= s.created_at) AS account_created_at_sale,
             COALESCE((SELECT SUM(cn.amount) FROM credit_notes cn
-                       WHERE cn.sale_id = s.id AND cn.status <> 'cancelled'), 0)::text AS refunded_total
+                       WHERE cn.sale_id = s.id AND cn.status <> 'cancelled'), 0)::text AS refunded_total,
+            COALESCE((SELECT SUM(sl.line_ttc) FROM sale_lines sl WHERE sl.sale_id = s.id
+                       AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'), 0)::text AS ca_ttc,
+            COALESCE((SELECT SUM(sl.line_ht) FROM sale_lines sl WHERE sl.sale_id = s.id
+                       AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'), 0)::text AS ca_ht,
+            COALESCE((SELECT SUM(sl.line_tva) FROM sale_lines sl WHERE sl.sale_id = s.id
+                       AND COALESCE(sl.metadata->>'gift_card_ca_deferred','') <> 'true'), 0)::text AS ca_tva
        FROM sales s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN customers c ON c.id = s.customer_id

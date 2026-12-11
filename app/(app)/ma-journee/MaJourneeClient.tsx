@@ -25,6 +25,10 @@ import SaleNotesEditor from '@/components/SaleNotesEditor';
 interface Sale {
   id: string; receipt_number: string;
   total_ttc: string; total_ht: string; total_tva: string; total_discount: string;
+  /** CA réel de la vente : total_ttc/ht/tva SANS l'émission de carte cadeau
+   *  (une dette envers le client, pas du CA — voir lib/analytics/gift-card-ca.ts).
+   *  À utiliser pour tout cumul de CA ; total_ttc reste l'affichage du ticket. */
+  ca_ttc: string; ca_ht: string; ca_tva: string;
   validated_at: string;
   status: string;
   refunded_total: string;
@@ -71,7 +75,7 @@ type SummaryMode = 'simple' | 'complet';
  * Number ne tire rien — la courbe restait plate à zéro toute la journée.
  */
 export function ventilationHoraire(
-  ventes: Array<Pick<Sale, 'validated_at' | 'total_ttc' | 'status'>>,
+  ventes: Array<Pick<Sale, 'validated_at' | 'ca_ttc' | 'status'>>,
 ): number[] {
   const seaux = new Array<number>(24).fill(0);
   for (const s of ventes) {
@@ -81,7 +85,7 @@ export function ventilationHoraire(
     }).format(new Date(s.validated_at)).replace(/\D/g, ''));
     if (!Number.isFinite(h)) continue;
     const i = Math.min(23, Math.max(0, h));
-    seaux[i] = (seaux[i] ?? 0) + Number(s.total_ttc);
+    seaux[i] = (seaux[i] ?? 0) + Number(s.ca_ttc);
   }
   return seaux;
 }
@@ -261,7 +265,7 @@ export default function MaJourneeClient() {
       .then((j) => {
         if (!j) return;
         const ventes = (j.sales ?? []) as Sale[];
-        const ttc = ventes.reduce((s, v) => s + Number(v.total_ttc), 0) - Number(j.returns_total ?? 0);
+        const ttc = ventes.reduce((s, v) => s + Number(v.ca_ttc), 0) - Number(j.returns_total ?? 0);
         setVeille({
           ttc,
           count: ventes.length,
@@ -303,7 +307,7 @@ export default function MaJourneeClient() {
   const totals = useMemo(() => {
     let ttc = 0, ht = 0, tva = 0, discount = 0;
     for (const s of sales) {
-      ttc += Number(s.total_ttc); ht += Number(s.total_ht); tva += Number(s.total_tva);
+      ttc += Number(s.ca_ttc); ht += Number(s.ca_ht); tva += Number(s.ca_tva);
       discount += Number(s.total_discount);
     }
     const avg = sales.length > 0 ? ttc / sales.length : 0;

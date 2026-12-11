@@ -12,7 +12,7 @@ import { ventilationHoraire, cumule } from '@/app/(app)/ma-journee/MaJourneeClie
  */
 
 const vente = (iso: string, ttc: string, status = 'validated') => ({
-  validated_at: iso, total_ttc: ttc, status,
+  validated_at: iso, ca_ttc: ttc, status,
 });
 
 describe('Courbe du jour', () => {
