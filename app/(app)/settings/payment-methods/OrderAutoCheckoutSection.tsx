@@ -13,9 +13,14 @@ interface Settings {
   enabled: boolean;
   web_payment_method_id: string | null;
   ogf_payment_method_id: string | null;
+  ogf_customer_id: string | null;
 }
 
-const DEFAULTS: Settings = { enabled: false, web_payment_method_id: null, ogf_payment_method_id: null };
+interface CustomerOption { id: string; display_name: string | null }
+
+const DEFAULTS: Settings = {
+  enabled: false, web_payment_method_id: null, ogf_payment_method_id: null, ogf_customer_id: null,
+};
 
 /**
  * Modes de règlement par défaut des commandes WEB/OGF reçues de l'app
@@ -34,20 +39,38 @@ export default function OrderAutoCheckoutSection({ canWrite, stores, methods }: 
   const multiStore = stores.length > 1;
   const [storeId, setStoreId] = useState<string>(multiStore ? (stores[0]?.id ?? '') : '');
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [ogfCustomerName, setOgfCustomerName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Recherche client (compte OGF).
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customerResults, setCustomerResults] = useState<CustomerOption[]>([]);
 
   // Modes utilisables sans tiroir ni client physiquement présent.
   const ALLOWED_KINDS = new Set(['card', 'check', 'transfer', 'deferred', 'other', 'payment_link']);
   const options = methods.filter((m) => m.is_active && ALLOWED_KINDS.has(m.kind));
 
   async function load() {
-    setSettings(null); setError(null);
+    setSettings(null); setOgfCustomerName(null); setError(null);
     const qs = storeId ? `?store_id=${encodeURIComponent(storeId)}` : '';
     const r = await fetch(`/api/settings/order-auto-checkout${qs}`);
-    setSettings(r.ok ? (await r.json()).settings : DEFAULTS);
+    if (!r.ok) { setSettings(DEFAULTS); return; }
+    const j = await r.json();
+    setSettings(j.settings);
+    setOgfCustomerName(j.ogf_customer_name ?? null);
   }
   useEffect(() => { void load(); }, [storeId]);
+
+  useEffect(() => {
+    const q = customerQuery.trim();
+    if (!q) { setCustomerResults([]); return; }
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/customers?q=${encodeURIComponent(q)}`);
+      if (r.ok) setCustomerResults((await r.json()).customers ?? []);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [customerQuery]);
 
   async function save(patch: Partial<Settings>) {
     if (!settings) return;
@@ -65,7 +88,15 @@ export default function OrderAutoCheckoutSection({ canWrite, stores, methods }: 
       void load(); // ré-aligne sur l'état serveur réel
       return;
     }
-    setSettings((await r.json()).settings);
+    const j = await r.json();
+    setSettings(j.settings);
+  }
+
+  function pickOgfCustomer(c: CustomerOption) {
+    setOgfCustomerName(c.display_name ?? null);
+    setCustomerQuery('');
+    setCustomerResults([]);
+    void save({ ogf_customer_id: c.id });
   }
 
   const currentStoreName = stores.find((s) => s.id === storeId)?.name ?? null;
@@ -141,6 +172,59 @@ export default function OrderAutoCheckoutSection({ canWrite, stores, methods }: 
               différé client, lien de paiement…).
             </p>
           )}
+
+          <div className="pt-3 border-t border-border space-y-2">
+            <label className="block text-sm">
+              <span className="text-ink-soft">Client « compte » rattaché aux commandes OGF</span>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                Fiche client sur laquelle chaque commande OGF est rattachée (réglage « en compte », remise
+                systématique éventuelle). Un renommage ultérieur de cette fiche ne casse plus rien — resélectionnez-la
+                simplement ici si besoin.
+              </p>
+              {ogfCustomerName && (
+                <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                  <span className="flex-1 truncate font-medium">{ogfCustomerName}</span>
+                  {canWrite && (
+                    <button
+                      type="button" className="btn-ghost text-xs text-danger" disabled={saving}
+                      onClick={() => { setOgfCustomerName(null); void save({ ogf_customer_id: null }); }}
+                    >
+                      Retirer
+                    </button>
+                  )}
+                </div>
+              )}
+              {canWrite && !ogfCustomerName && (
+                <div className="relative mt-1.5">
+                  <input
+                    className="input h-10 w-full"
+                    placeholder="Rechercher un client…"
+                    value={customerQuery}
+                    disabled={saving}
+                    onChange={(e) => setCustomerQuery(e.target.value)}
+                  />
+                  {customerResults.length > 0 && (
+                    <ul className="absolute z-10 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-border bg-white shadow-lg">
+                      {customerResults.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50"
+                            onClick={() => pickOgfCustomer(c)}
+                          >
+                            {c.display_name || 'Client sans nom'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {!canWrite && !ogfCustomerName && (
+                <p className="mt-1.5 text-xs text-ink-soft">Aucune fiche configurée.</p>
+              )}
+            </label>
+          </div>
         </>
       )}
 

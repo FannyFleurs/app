@@ -167,16 +167,31 @@ export async function createIncomingOrder(input: IncomingOrderInput): Promise<In
     let customerDiscountPct: number | null = null;
 
     if (String(input.subtype || '').toLowerCase() === 'ogf') {
-      const customerRes = await client.query<{ id: string; default_discount_pct: string | null }>(
-        `SELECT id, default_discount_pct
-           FROM customers
-          WHERE organization_id = $1
-            AND LOWER(TRIM(company_name)) = LOWER(TRIM($2))
-            AND is_anonymized = FALSE
-            AND archived_at IS NULL
-          LIMIT 1`,
-        [input.organizationId, 'OGF Services Financiers'],
-      );
+      // Fiche configurée dans Réglages → Modes de règlement → Commandes
+      // automatiques (ogf_customer_id) : un ID est stable, contrairement au
+      // nom de la fiche (ex. "OGF Services Financiers" renommée un jour en
+      // "OGF Services Funéraires" sans prévenir — voir incident production).
+      // À défaut (réglage jamais migré) : repli sur l'ancien nom en dur, pour
+      // ne rien casser pour une organisation qui n'a pas encore reconfiguré.
+      const ogfSettings = await loadOrderAutoCheckout(input.organizationId, input.storeId);
+      const customerRes = ogfSettings.ogf_customer_id
+        ? await client.query<{ id: string; default_discount_pct: string | null }>(
+            `SELECT id, default_discount_pct
+               FROM customers
+              WHERE id = $1 AND organization_id = $2
+                AND is_anonymized = FALSE AND archived_at IS NULL`,
+            [ogfSettings.ogf_customer_id, input.organizationId],
+          )
+        : await client.query<{ id: string; default_discount_pct: string | null }>(
+            `SELECT id, default_discount_pct
+               FROM customers
+              WHERE organization_id = $1
+                AND LOWER(TRIM(company_name)) = LOWER(TRIM($2))
+                AND is_anonymized = FALSE
+                AND archived_at IS NULL
+              LIMIT 1`,
+            [input.organizationId, 'OGF Services Financiers'],
+          );
 
       customerId = customerRes.rows[0]?.id ?? null;
       const pct = customerRes.rows[0]?.default_discount_pct;

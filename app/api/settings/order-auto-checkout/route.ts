@@ -14,6 +14,7 @@ const schema = z.object({
   enabled: z.boolean().optional(),
   web_payment_method_id: z.string().uuid().nullable().optional(),
   ogf_payment_method_id: z.string().uuid().nullable().optional(),
+  ogf_customer_id: z.string().uuid().nullable().optional(),
 });
 
 export async function GET(req: Request) {
@@ -24,7 +25,20 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'STORE_NOT_FOUND' }, { status: 404 });
   }
   const settings = await loadOrderAutoCheckout(g.user.organizationId, storeId);
-  return NextResponse.json({ settings });
+  // Le réglage ne stocke que l'ID : on résout le nom affiché ici pour éviter
+  // un second aller-retour côté client, et détecter une fiche disparue
+  // (archivée/anonymisée) depuis le dernier réglage.
+  let ogfCustomerName: string | null = null;
+  if (settings.ogf_customer_id) {
+    const c = await query<{ display_name: string | null }>(
+      `SELECT COALESCE(company_name, NULLIF(TRIM(CONCAT(first_name,' ',last_name)), '')) AS display_name
+         FROM customers
+        WHERE id = $1 AND organization_id = $2 AND is_anonymized = FALSE AND archived_at IS NULL`,
+      [settings.ogf_customer_id, g.user.organizationId],
+    );
+    ogfCustomerName = c.rows[0]?.display_name ?? null;
+  }
+  return NextResponse.json({ settings, ogf_customer_name: ogfCustomerName });
 }
 
 export async function PATCH(req: Request) {
@@ -59,6 +73,15 @@ export async function PATCH(req: Request) {
         });
       }
     }
+  }
+
+  if (typeof fields.ogf_customer_id === 'string') {
+    const c = await query(
+      `SELECT 1 FROM customers
+        WHERE id = $1 AND organization_id = $2 AND is_anonymized = FALSE AND archived_at IS NULL`,
+      [fields.ogf_customer_id, g.user.organizationId],
+    );
+    if (c.rowCount === 0) return jsonError('CUSTOMER_NOT_FOUND', 404);
   }
 
   const existing = await loadOrderAutoCheckout(g.user.organizationId, storeId);
