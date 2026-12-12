@@ -81,12 +81,23 @@ export async function GET(req: Request) {
     [g.user.organizationId, date, storeId],
   );
 
-  // Retours / avoirs émis CE jour (défalqués du CA de la journée). Le nombre
-  // compte autant que le montant : un avoir est un ticket émis, il figure au
-  // compteur de tickets de la journée.
+  // Retours / avoirs émis CE jour. Le NOMBRE compte tout avoir émis ce jour
+  // (un document a bien été créé ici, quel que soit le jour de la vente
+  // d'origine) — mais le MONTANT à défalquer du CA du jour ne doit compter
+  // que les avoirs dont la vente d'origine a ÉGALEMENT été validée ce jour :
+  // sinon une vente d'un AUTRE jour (déjà incluse en totalité dans la liste
+  // `sales` de SON propre jour, ci-dessus) n'apparaît pas dans la liste du
+  // jour où l'avoir est émis — rien, ici, à compenser — et soustraire son
+  // montant annulait à tort le CA d'une vente du jour totalement différente
+  // (ex. une nouvelle vente réglée avec cet avoir).
   const returnsRes = await query<{ total: string; cnt: string }>(
-    `SELECT COALESCE(SUM(cn.amount), 0)::text AS total, COUNT(*)::text AS cnt
+    `SELECT COALESCE(SUM(cn.amount) FILTER (
+               WHERE (s2.validated_at AT TIME ZONE 'Europe/Paris')::date
+                   = (cn.created_at AT TIME ZONE 'Europe/Paris')::date
+             ), 0)::text AS total,
+            COUNT(*)::text AS cnt
        FROM credit_notes cn
+       LEFT JOIN sales s2 ON s2.id = cn.sale_id
       WHERE cn.organization_id = $1
         AND cn.status <> 'cancelled'
         AND (cn.created_at AT TIME ZONE 'Europe/Paris')::date = COALESCE($2::date, (now() AT TIME ZONE 'Europe/Paris')::date)
