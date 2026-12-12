@@ -108,7 +108,7 @@ export async function GET(req: Request) {
   // tickets/clients reste lui au niveau VENTE, sans ce filtre : un ticket
   // contenant (ou constitué uniquement d') une carte cadeau reste un ticket,
   // même si sa contribution au CA est nulle — même règle que /api/ca/summary.
-  async function kpis(args: unknown[]): Promise<KpiSet> {
+  async function kpis(args: unknown[]): Promise<KpiSet & { creditNotes: number }> {
     const s = (await query<{ tickets: number; customers: number }>(
       `SELECT COUNT(*)::int AS tickets,
               COUNT(DISTINCT customer_id)::int AS customers
@@ -140,7 +140,25 @@ export async function GET(req: Request) {
           ${excludeSql}`,
       args,
     )).rows[0]!;
-    const ca_ttc = Number(ca.ca_ttc), ca_ht = Number(ca.ca_ht), tickets = Number(s.tickets);
+    // Avoirs à défalquer — uniquement ceux d'un retour PARTIEL : un retour
+    // TOTAL bascule sa vente d'origine en 'cancelled_by_credit_note' (quel
+    // que soit son jour de validation), déjà hors du calcul `ca` ci-dessus
+    // (status='validated' seulement) — le déduire ici aussi soustrairait
+    // deux fois. Sans ce filtre, un avoir émis sur une vente d'une période
+    // antérieure puis reconduit en nouvelle vente gonflait le CA de cette
+    // nouvelle vente sans jamais déduire l'ancienne.
+    const cn = (await query<{ total: string }>(
+      `SELECT COALESCE(SUM(cn.amount),0)::text AS total
+         FROM credit_notes cn JOIN sales s2 ON s2.id = cn.sale_id
+        WHERE cn.organization_id = $1
+          AND cn.status <> 'cancelled'
+          AND s2.status <> 'cancelled_by_credit_note'
+          AND (cn.created_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $2::date AND $3::date
+          ${store_id ? 'AND s2.store_id = $4' : ''}`,
+      args.slice(0, store_id ? 4 : 3),
+    )).rows[0]!;
+    const creditNotes = Number(cn.total);
+    const ca_ttc = Number(ca.ca_ttc) - creditNotes, ca_ht = Number(ca.ca_ht), tickets = Number(s.tickets);
     const marge = Number((Number(m.revenue_ht) - Number(m.cost_ht)).toFixed(2));
     return {
       ca_ttc, ca_ht, tva: Number(ca.tva), tickets, customers: Number(s.customers),
@@ -148,6 +166,7 @@ export async function GET(req: Request) {
       avg_ttc: tickets > 0 ? Number((ca_ttc / tickets).toFixed(2)) : 0,
       avg_ht:  tickets > 0 ? Number((ca_ht / tickets).toFixed(2)) : 0,
       ca_ht_real: ca_ht,
+      creditNotes,
     };
   }
 
@@ -385,12 +404,16 @@ export async function GET(req: Request) {
         (a, b) => ({ ttc: a.ttc + Number(b.ttc), ht: a.ht + Number(b.ht), n: a.n + Number(b.n) }),
         { ttc: 0, ht: 0, n: 0 },
       );
+      // tot.ttc vient de dailyRevenue()/revenue_history, qui ne connaît pas
+      // les avoirs — reconduire la déduction de prevKpiSales.creditNotes ici,
+      // sous peine de la perdre (même raison que ci-dessous pour curKpiFinal).
+      const ttcNet = tot.ttc - prevKpiSales.creditNotes;
       prevKpi = {
         ...prevKpiSales,
-        ca_ttc: Number(tot.ttc.toFixed(2)),
+        ca_ttc: Number(ttcNet.toFixed(2)),
         ca_ht: Number(tot.ht.toFixed(2)),
         tickets: tot.n,
-        avg_ttc: tot.n > 0 ? Number((tot.ttc / tot.n).toFixed(2)) : 0,
+        avg_ttc: tot.n > 0 ? Number((ttcNet / tot.n).toFixed(2)) : 0,
         avg_ht: tot.n > 0 ? Number((tot.ht / tot.n).toFixed(2)) : 0,
       };
     }
@@ -411,12 +434,17 @@ export async function GET(req: Request) {
         (a, b) => ({ ttc: a.ttc + Number(b.ttc), ht: a.ht + Number(b.ht), n: a.n + Number(b.n) }),
         { ttc: 0, ht: 0, n: 0 },
       );
+      // tot.ttc vient de dailyRevenue()/revenue_history, qui ne connaît pas
+      // les avoirs — sans reconduire ici la déduction déjà faite dans
+      // curKpi.ca_ttc, ce blocage l'écrase silencieusement et fait
+      // réapparaître le CA d'un avoir pourtant déjà défalqué.
+      const ttcNet = tot.ttc - curKpi.creditNotes;
       curKpiFinal = {
         ...curKpi,
-        ca_ttc: Number(tot.ttc.toFixed(2)),
+        ca_ttc: Number(ttcNet.toFixed(2)),
         ca_ht: Number(tot.ht.toFixed(2)),
         tickets: tot.n,
-        avg_ttc: tot.n > 0 ? Number((tot.ttc / tot.n).toFixed(2)) : 0,
+        avg_ttc: tot.n > 0 ? Number((ttcNet / tot.n).toFixed(2)) : 0,
         avg_ht: tot.n > 0 ? Number((tot.ht / tot.n).toFixed(2)) : 0,
       };
     }
@@ -492,7 +520,10 @@ export async function GET(req: Request) {
     prevPeriod: { from: pFrom, to: pTo },
     periodLabel: fmtRange(from, to),
     prevLabel: fmtRange(pFrom, pTo),
-    summary: { current: curKpiFinal, prev: prevKpi },
+    summary: {
+      current: (({ creditNotes, ...rest }) => rest)(curKpiFinal),
+      prev: (({ creditNotes, ...rest }) => rest)(prevKpi),
+    },
     daily: {
       labels, ca_ttc, ca_ht, ticket_ttc, ticket_ht, marge,
       prev_ca_ttc, prev_ca_ht, prev_ticket_ttc, prev_ticket_ht, prev_marge,

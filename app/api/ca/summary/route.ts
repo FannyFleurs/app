@@ -96,6 +96,29 @@ export async function GET(req: Request) {
   );
   const rowM = margin.rows[0]!;
 
+  // Avoirs émis sur la période, à défalquer du CA — mais UNIQUEMENT ceux
+  // d'un retour PARTIEL (la vente d'origine reste 'validated', donc comptée
+  // en plein ci-dessus). Un retour TOTAL (quel que soit le jour de la vente
+  // d'origine — voir ReturnService.createCreditNote) bascule cette vente en
+  // 'cancelled_by_credit_note', déjà hors du calcul `margin` ci-dessus
+  // (filtré sur status='validated') : la déduire ICI AUSSI soustrairait
+  // deux fois ce qui a déjà disparu. Sans ce filtre, reconduire un avoir
+  // émis sur une vente d'une PÉRIODE ANTÉRIEURE pour une nouvelle vente
+  // aujourd'hui gonflait le CA de la nouvelle vente sans jamais déduire
+  // l'ancienne — c'est ce que le bouton œil montrait à tort.
+  const creditNotes = await query<{ total: string }>(
+    `SELECT COALESCE(SUM(cn.amount), 0)::text AS total
+       FROM credit_notes cn
+       JOIN sales s2 ON s2.id = cn.sale_id
+      WHERE cn.organization_id = $1
+        AND cn.status <> 'cancelled'
+        AND s2.status <> 'cancelled_by_credit_note'
+        AND (cn.created_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $2::date AND $3::date
+        ${store_id ? 'AND s2.store_id = $4' : ''}`,
+    args,
+  );
+  const creditNotesTotal = Number(creditNotes.rows[0]!.total);
+
   // Historique importé (revenue_history) : comble les jours de la période
   // SANS vente réelle (ex. période antérieure à l'usage de HelloPos). Vient
   // s'AJOUTER au CA réel ci-dessus, jamais le remplacer — voir
@@ -104,7 +127,7 @@ export async function GET(req: Request) {
     organizationId: g.user.organizationId, from, to, storeId: store_id ?? null,
   });
 
-  const ca_ttc = Number(rowM.ca_ttc) + imported.ca_ttc;
+  const ca_ttc = Number(rowM.ca_ttc) + imported.ca_ttc - creditNotesTotal;
   const ca_ht_total = Number(rowM.ca_ht) + imported.ca_ht;
   const revenue_ht = Number(rowM.revenue_ht);
   const cost_ht = Number(rowM.cost_ht);

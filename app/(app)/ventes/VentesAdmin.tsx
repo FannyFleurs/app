@@ -53,6 +53,9 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
   const [openRow, setOpenRow] = useState<SaleRow | null>(null);
   const [detail, setDetail] = useState<SaleDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  /** Avoirs émis ce jour (toute vente d'origine, même d'un jour antérieur) —
+   *  voir `summary` ci-dessous pour pourquoi il faut le défalquer. */
+  const [returnsTotal, setReturnsTotal] = useState(0);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -60,10 +63,12 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
       const qs = new URLSearchParams({ date });
       if (storeId) qs.set('store_id', storeId);
       const r = await fetch(`/api/sales/today?${qs.toString()}`);
-      const j = r.ok ? await r.json() : { sales: [] };
+      const j = r.ok ? await r.json() : { sales: [], returns_total: 0 };
       setSales((j.sales ?? []) as SaleRow[]);
+      setReturnsTotal(Number(j.returns_total ?? 0));
     } catch {
       setSales([]);
+      setReturnsTotal(0);
     }
     setLoading(false);
   }, [date, storeId]);
@@ -79,10 +84,17 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
   }, [sales, search]);
 
   const summary = useMemo(() => {
+    // Toutes les ventes, PAS seulement 'validated' : une vente annulée par
+    // avoir (retour total, quel que soit son jour de validation d'origine —
+    // voir ReturnService.createCreditNote) garde ses sale_lines, donc son
+    // ca_ttc complet ; c'est la soustraction de returnsTotal qui l'annule.
+    // L'exclure ici en plus de déduire l'avoir reviendrait à compter deux
+    // fois l'annulation — même raisonnement que MaJourneeClient.tsx.
     let total = 0;
-    for (const s of sales) if (s.status === 'validated') total += Number(s.ca_ttc);
+    for (const s of sales) total += Number(s.ca_ttc);
+    total -= returnsTotal;
     return { count: sales.length, total: Number(total.toFixed(2)) };
-  }, [sales]);
+  }, [sales, returnsTotal]);
 
   async function openSale(row: SaleRow) {
     setOpenId(row.id);

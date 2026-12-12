@@ -142,7 +142,7 @@ export async function computeDayReport(opts: {
   const { organizationId: org, storeId: store, businessDate: date } = opts;
   const P = [org, store, date] as const;
 
-  const [ident, totalsR, tvaR, payR, vendorR, catR, modeR, marginR, floatsR, sessR, jnR, settleR, onlineGcR, openingFloatSettings] =
+  const [ident, totalsR, creditNotesR, tvaR, payR, vendorR, catR, modeR, marginR, floatsR, sessR, jnR, settleR, onlineGcR, openingFloatSettings] =
     await Promise.all([
       query<{ name: string; legal_name: string | null; siret: string | null; siren: string | null; vat_number: string | null; address: Record<string, string> | null; contact: Record<string, string> | null; store_name: string }>(
         `SELECT o.name, o.legal_name, o.siret, o.siren, o.vat_number, o.address, o.contact,
@@ -163,6 +163,18 @@ export async function computeDayReport(opts: {
            FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
           WHERE s.store_id=$2 AND s.organization_id=$1
             AND s.status='validated' AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date=$3::date`, [...P]),
+      // Avoirs émis ce jour, à défalquer du CA — uniquement ceux d'un retour
+      // PARTIEL : un retour TOTAL bascule sa vente d'origine en
+      // 'cancelled_by_credit_note' (quel que soit son jour de validation —
+      // voir ReturnService.createCreditNote), déjà hors du calcul ci-dessus
+      // (status='validated' seulement) ; la déduire ICI AUSSI soustrairait
+      // deux fois ce qui a déjà disparu du calcul.
+      query<{ total: string }>(
+        `SELECT COALESCE(SUM(cn.amount),0)::text total
+           FROM credit_notes cn JOIN sales s2 ON s2.id=cn.sale_id
+          WHERE s2.store_id=$2 AND cn.organization_id=$1
+            AND cn.status <> 'cancelled' AND s2.status <> 'cancelled_by_credit_note'
+            AND (cn.created_at AT TIME ZONE 'Europe/Paris')::date=$3::date`, [...P]),
       query<{ tax_rate: string; ht: string; tva: string; ttc: string }>(
         `SELECT sl.tax_rate::text, SUM(sl.line_ht)::text ht, SUM(sl.line_tva)::text tva, SUM(sl.line_ttc)::text ttc
            FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id
@@ -273,7 +285,7 @@ export async function computeDayReport(opts: {
 
   const t = totalsR.rows[0]!;
   const ticketCount = Number(t.cnt);
-  const caTtc = Number(t.ttc);
+  const caTtc = Number(t.ttc) - Number(creditNotesR.rows[0]?.total ?? 0);
   const revenue = Number(marginR.rows[0]?.revenue ?? 0);
   const cost = Number(marginR.rows[0]?.cost ?? 0);
   const linesWithCost = Number(marginR.rows[0]?.lines_with_cost ?? 0);

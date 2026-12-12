@@ -115,15 +115,27 @@ export async function GET(req: Request) {
     args,
   );
 
-  /* --- Avoirs émis sur la période (défalqués du chiffre d'affaires) --- */
+  /* --- Avoirs émis sur la période (défalqués du chiffre d'affaires) ---
+   * Un avoir émis pour un RETOUR TOTAL (la vente d'origine bascule en
+   * `cancelled_by_credit_note`, quel que soit son jour de validation — voir
+   * ReturnService.createCreditNote) exclut déjà cette vente de `daily`
+   * ci-dessus (filtrée sur status='validated') : la déduire ICI AUSSI
+   * soustrairait deux fois. On ne déduit donc que les avoirs d'un retour
+   * PARTIEL, dont la vente d'origine reste validated (donc toujours comptée
+   * en plein dans `daily`, à corriger par le montant réellement rendu). */
   const creditArgs: unknown[] = [g.user.organizationId, from, to];
+  const creditStoreFilter = storeId ? 'AND s2.store_id = $4' : '';
+  if (storeId) creditArgs.push(storeId);
   const credits = await query<{ day: string; total: string }>(
     `SELECT (cn.created_at AT TIME ZONE 'Europe/Paris')::date::text AS day,
             SUM(cn.amount)::text AS total
        FROM credit_notes cn
+       JOIN sales s2 ON s2.id = cn.sale_id
       WHERE cn.organization_id = $1
         AND cn.status <> 'cancelled'
+        AND s2.status <> 'cancelled_by_credit_note'
         AND (cn.created_at AT TIME ZONE 'Europe/Paris')::date BETWEEN $2::date AND $3::date
+        ${creditStoreFilter}
       GROUP BY 1`,
     creditArgs,
   ).catch(() => ({ rows: [] as { day: string; total: string }[] }));
@@ -158,8 +170,19 @@ export async function GET(req: Request) {
     d.margin = Number((num(r.revenue) - num(r.cost)).toFixed(2));
   }
   for (const r of credits.rows) {
-    const d = byDay.get(r.day); if (!d) continue;
+    // Un jour sans AUCUNE vente (ex. un retour seul, sans nouvel achat) n'a
+    // pas de ligne dans `daily` (GROUP BY sur sale_lines) : sans cette
+    // création, l'avoir disparaissait silencieusement du rapport.
+    let d = byDay.get(r.day);
+    if (!d) {
+      d = {
+        day: r.day, tickets: 0, ht: 0, tva: 0, ttc: 0, discount: 0,
+        margin: 0, credit_notes: 0, vat: {}, payments: {},
+      };
+      byDay.set(r.day, d);
+    }
     d.credit_notes = num(r.total);
+    d.ttc = round(d.ttc - d.credit_notes);
   }
 
   const days = [...byDay.values()];
