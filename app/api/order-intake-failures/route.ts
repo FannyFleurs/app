@@ -20,7 +20,7 @@ export async function GET() {
     `SELECT id, created_at::text, action, payload
        FROM audit_logs
       WHERE organization_id = $1
-        AND action IN ('order_intake.rejected', 'order_intake.auto_checkout_failed')
+        AND action IN ('order_intake.rejected', 'order_intake.auto_checkout_failed', 'order_intake.auto_checkout_misconfigured')
       ORDER BY created_at DESC
       LIMIT 200`,
     [g.user.organizationId],

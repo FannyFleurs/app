@@ -149,7 +149,11 @@ describe('order-intake — journal des échecs (/commandes-rejetees)', () => {
     expect(res.status).toBe(200);
     const { failures } = await res.json() as { failures: { action: string; payload: Record<string, unknown> }[] };
     expect(failures.length).toBeGreaterThanOrEqual(2); // UNKNOWN_BOUTIQUE + NO_ACTIVE_REGISTER ci-dessus
-    expect(failures.every((f) => f.action === 'order_intake.rejected' || f.action === 'order_intake.auto_checkout_failed')).toBe(true);
+    expect(failures.every((f) =>
+      f.action === 'order_intake.rejected'
+      || f.action === 'order_intake.auto_checkout_failed'
+      || f.action === 'order_intake.auto_checkout_misconfigured',
+    )).toBe(true);
     // Ne contient jamais les rejets "jeton" (organization_id NULL, autre organisation).
     const reasons = failures.map((f) => f.payload.reason);
     expect(reasons).not.toContain('MISSING_TOKEN');
@@ -192,6 +196,56 @@ describe('order-intake — journal des échecs (/commandes-rejetees)', () => {
     expect(evt!.attention).toBe(true);
 
     // Désactive le réglage pour ne pas affecter un éventuel test suivant réutilisant cette org.
+    await query(
+      `UPDATE settings SET value = jsonb_set(value, '{enabled}', 'false') WHERE organization_id = $1 AND key = 'order_auto_checkout'`,
+      [organizationId],
+    );
+  });
+
+  it("mode de règlement de l'encaissement automatique désactivé APRÈS configuration : la vente EXISTE (on_hold), journalisée distinctement (pas confondue avec « non configuré »)", async () => {
+    // Caisse physique active : sans mode de règlement résolu, la commande
+    // retombe sur le poste réel (comportement "non configuré"), pas la
+    // caisse virtuelle — comme dans une boutique réelle normalement équipée.
+    await query(
+      `INSERT INTO registers (organization_id, store_id, code, name) VALUES ($1, $2, 'R1', 'Caisse') RETURNING id`,
+      [organizationId, storeId],
+    );
+
+    // Même scénario qu'en production : un mode de règlement est choisi pour
+    // l'encaissement automatique OGF, puis désactivé plus tard (ex. nettoyage
+    // des modes en double) SANS repasser par le réglage — le réglage garde
+    // l'ID, mais la ligne payment_methods n'est plus is_active.
+    const card = await query<{ id: string }>(
+      `INSERT INTO payment_methods (organization_id, code, kind, label, is_active)
+       VALUES ($1, 'card-ogf', 'card', 'CB (OGF)', TRUE) RETURNING id`,
+      [organizationId],
+    );
+    await query(
+      `INSERT INTO settings (organization_id, key, value) VALUES ($1, 'order_auto_checkout', $2::jsonb)
+       ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value`,
+      [organizationId, JSON.stringify({ enabled: true, web_payment_method_id: null, ogf_payment_method_id: card.rows[0]!.id })],
+    );
+    await query(`UPDATE payment_methods SET is_active = FALSE WHERE id = $1`, [card.rows[0]!.id]);
+
+    const extRef = `ogf-${randomUUID()}`;
+    const out = await createIncomingOrder({
+      organizationId, storeId, externalRef: extRef, boutiqueLabel: 'Boutique Test',
+      source: 'OGF', lines: [{ label: 'Bouquet', amount_ttc: 60 }],
+    });
+    expect(out.status).toBe('on_hold');
+    const sale = await query<{ status: string }>(`SELECT status FROM sales WHERE id = $1`, [out.id]);
+    expect(sale.rows[0]!.status).toBe('on_hold');
+
+    const row = await lastFailure('order_intake.auto_checkout_misconfigured');
+    expect(row!.organization_id).toBe(organizationId);
+    expect(row!.payload).toMatchObject({
+      reason: 'PAYMENT_METHOD_INACTIVE_OR_MISSING',
+      payment_method_id: card.rows[0]!.id,
+      store_id: storeId,
+      external_ref: extRef,
+      source: 'OGF',
+    });
+
     await query(
       `UPDATE settings SET value = jsonb_set(value, '{enabled}', 'false') WHERE organization_id = $1 AND key = 'order_auto_checkout'`,
       [organizationId],

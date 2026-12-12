@@ -60,6 +60,7 @@ const AUDIT_ACTIONS: Record<string, { group: HistoryGroup; label: string; attent
   'inventory.finalize':               { group: 'ventes',     label: 'Inventaire validé' },
   'order_intake.rejected':            { group: 'ventes',     label: 'Commande externe rejetée', attention: true },
   'order_intake.auto_checkout_failed': { group: 'ventes',    label: 'Commande reçue, encaissement auto échoué', attention: true },
+  'order_intake.auto_checkout_misconfigured': { group: 'ventes', label: 'Commande reçue, encaissement auto mal configuré', attention: true },
   'auth.login.failed':                { group: 'acces',      label: 'Connexion refusée', attention: true },
   'auth.pin_login.failed':            { group: 'acces',      label: 'Code PIN refusé', attention: true },
   'admin.session.revoke':             { group: 'acces',      label: 'Session révoquée', attention: true },
@@ -319,6 +320,7 @@ function detailDePayload(action: string, p: Record<string, unknown>): string | n
     case 'order_intake.rejected':
       return morceaux(texte('boutique'), texte('reason'), texte('external_ref'));
     case 'order_intake.auto_checkout_failed':
+    case 'order_intake.auto_checkout_misconfigured':
       return morceaux(texte('boutique'), texte('reason'), texte('external_ref'));
     case 'auth.login.failed':
       return morceaux(texte('email'), texte('reason'));

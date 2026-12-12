@@ -116,6 +116,13 @@ export async function createIncomingOrder(input: IncomingOrderInput): Promise<In
     // Paramètres → Modes de règlement. Sinon, comportement inchangé (vente
     // en attente, poste réel choisi au rappel).
     let autoPaymentMethod: { id: string; kind: string; label: string } | null = null;
+    // Distingue « non configuré » (pmId absent, comportement normal) de
+    // « configuré mais cassé » (pmId présent mais introuvable/inactif — ex.
+    // désactivé depuis en nettoyant les modes de règlement en double) : sans
+    // cette distinction, les deux cas étaient silencieusement identiques
+    // (commande en attente, aucune trace) — impossible à diagnostiquer sans
+    // relire manuellement le réglage.
+    let misconfiguredPmId: string | null = null;
     if (orderSource) {
       const autoSettings = await loadOrderAutoCheckout(input.organizationId, input.storeId);
       const pmId = autoSettings.enabled ? autoSettings[paymentMethodFieldForSource(orderSource)] : null;
@@ -126,6 +133,7 @@ export async function createIncomingOrder(input: IncomingOrderInput): Promise<In
           [pmId, input.organizationId],
         );
         autoPaymentMethod = pm.rows[0] ?? null;
+        if (!autoPaymentMethod) misconfiguredPmId = pmId;
       }
     }
 
@@ -375,12 +383,33 @@ export async function createIncomingOrder(input: IncomingOrderInput): Promise<In
 
     return {
       duplicate: false as const, id: saleId,
-      autoPaymentMethod, totalTtc: totals.total_ttc, userId: usr.rows[0].id,
+      autoPaymentMethod, misconfiguredPmId, totalTtc: totals.total_ttc, userId: usr.rows[0].id,
     };
   });
 
   if (created.duplicate) {
     return { id: created.id, status: created.status, duplicate: true };
+  }
+
+  if (created.misconfiguredPmId) {
+    try {
+      await audit({
+        organizationId: input.organizationId,
+        userId: null,
+        action: 'order_intake.auto_checkout_misconfigured',
+        entityType: 'sale',
+        entityId: created.id,
+        payload: {
+          reason: 'PAYMENT_METHOD_INACTIVE_OR_MISSING',
+          payment_method_id: created.misconfiguredPmId,
+          boutique: input.boutiqueLabel,
+          external_ref: input.externalRef,
+          source: orderSource,
+          store_id: input.storeId,
+        },
+        severity: 'error',
+      });
+    } catch { /* jamais fatal à la réception de la commande */ }
   }
 
   // Encaissement automatique : hors transaction (la vente doit être commitée

@@ -7,7 +7,7 @@ import EmptyState from '@/components/EmptyState';
 interface Failure {
   id: string;
   created_at: string;
-  action: 'order_intake.rejected' | 'order_intake.auto_checkout_failed';
+  action: 'order_intake.rejected' | 'order_intake.auto_checkout_failed' | 'order_intake.auto_checkout_misconfigured';
   payload: Record<string, unknown>;
 }
 
@@ -19,6 +19,7 @@ const REASON_LABELS: Record<string, string> = {
   STORE_NOT_FOUND: 'Boutique mappée mais introuvable ou désactivée',
   NO_USER: 'Aucun utilisateur dans l\'organisation pour porter la commande',
   NO_ACTIVE_REGISTER: 'Aucune caisse active dans cette boutique',
+  PAYMENT_METHOD_INACTIVE_OR_MISSING: 'Le mode de règlement choisi pour l\'encaissement automatique de cette source a été désactivé ou supprimé — à reconfigurer dans Réglages → Modes de règlement → Commandes automatiques',
 };
 
 function reasonLabel(reason: unknown): string {
@@ -60,6 +61,7 @@ export default function CommandesRejeteesClient() {
           {failures.map((f) => {
             const p = f.payload;
             const isAutoCheckout = f.action === 'order_intake.auto_checkout_failed';
+            const isMisconfigured = f.action === 'order_intake.auto_checkout_misconfigured';
             const boutique = str(p.boutique);
             const externalRef = str(p.external_ref);
             const source = str(p.source);
@@ -68,7 +70,9 @@ export default function CommandesRejeteesClient() {
               <div key={f.id} className="p-4 space-y-1">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <span className="font-medium">
-                    {isAutoCheckout
+                    {isMisconfigured
+                      ? 'Commande reçue, encaissement automatique mal configuré'
+                      : isAutoCheckout
                       ? 'Commande reçue, mais encaissement automatique échoué'
                       : 'Commande rejetée avant enregistrement'}
                   </span>
@@ -84,7 +88,7 @@ export default function CommandesRejeteesClient() {
                     externalRef && `Référence : ${externalRef}`,
                   ].filter(Boolean).join(' · ') || 'Aucun détail supplémentaire disponible.'}
                 </p>
-                {isAutoCheckout && (
+                {(isAutoCheckout || isMisconfigured) && (
                   <p className="text-xs text-ink-soft">
                     La commande existe bien, en attente d'encaissement — rappelez-la en caisse pour l'encaisser manuellement.
                   </p>
