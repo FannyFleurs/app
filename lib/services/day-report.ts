@@ -1,7 +1,7 @@
 import { query } from '@/lib/db/client';
 import { loadReceiptSettings } from '@/lib/settings/receipt-server';
 import { depositReasonSql } from '@/lib/services/cash-deposit';
-import { paymentMethodLabel } from '@/lib/services/payment-labels';
+import { mergePaymentRows } from '@/lib/services/payment-labels';
 import { loadOpeningFloat } from '@/lib/settings/opening-float-server';
 
 /**
@@ -95,34 +95,6 @@ const MODE_LABELS: Record<string, string> = {
   pickup: 'À emporter',
   sur_place: 'Sur place',
 };
-
-/**
- * Regroupe des lignes de règlement par libellé AFFICHÉ (label ?? catégorie
- * générique du method), pas par la seule valeur brute de `label` en base.
- * Sans ça, une journée à cheval sur l'introduction de payments.label (ou
- * tout autre cas où une ligne a label=NULL) scinde "Espèces"/"Carte
- * bancaire" en deux lignes identiques à l'écran — et, plus grave, fausse le
- * total espèces attendu en caisse (calculé plus bas via .find() sur une
- * seule de ces lignes dupliquées).
- */
-function mergePaymentRows(
-  rows: { method: string; label: string | null; cnt: string; total: string }[],
-): { method: string; label: string | null; count: number; amount: number }[] {
-  const merged = new Map<string, { method: string; label: string | null; count: number; amount: number }>();
-  for (const r of rows) {
-    const effective = r.label ?? paymentMethodLabel(r.method);
-    const key = `${r.method}\u0000${effective}`;
-    const cur = merged.get(key);
-    if (cur) {
-      cur.count += Number(r.cnt);
-      cur.amount += Number(r.total);
-      if (cur.label == null && r.label != null) cur.label = r.label;
-    } else {
-      merged.set(key, { method: r.method, label: r.label, count: Number(r.cnt), amount: Number(r.total) });
-    }
-  }
-  return Array.from(merged.values()).sort((a, b) => b.amount - a.amount);
-}
 
 export async function computeDayReport(opts: {
   organizationId: string;

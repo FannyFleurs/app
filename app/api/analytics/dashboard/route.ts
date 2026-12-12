@@ -4,9 +4,9 @@ import { query } from '@/lib/db/client';
 import { requireSession } from '@/lib/auth/guards';
 import { jsonError } from '@/lib/validation/api';
 import {
-  PAYMENT_LABELS,
   type DashboardData, type KpiSet, type ProductRow, type CategoryRow,
 } from '@/lib/analytics/dashboard';
+import { paymentGroupLabel } from '@/lib/services/payment-labels';
 import { EXCLUDE_GIFT_CARD_ISSUANCE_SQL } from '@/lib/analytics/gift-card-ca';
 import { loadCaExclusions, excludeNonStoreSalesSql, pushExclusionParams } from '@/lib/analytics/store-ca-exclusions';
 
@@ -499,9 +499,23 @@ export async function GET(req: Request) {
     };
   });
 
-  const payments = payRows.rows
-    .filter((r) => Number(r.amount) !== 0)
-    .map((r) => ({ method: r.method, label: r.label ?? PAYMENT_LABELS[r.method] ?? r.method, amount: Number(r.amount) }));
+  // Regroupe par libellé AFFICHÉ (pas la seule valeur brute de payments.label
+  // en base) : sinon une période à cheval sur l'introduction de
+  // payments.label (certaines lignes label=NULL) affichait "Espèces" deux
+  // fois, et un avoir/une carte cadeau par paiement individuel (le ticket
+  // suffixe le libellé de sa référence, ex. "Avoir A3F821") ne se regroupait
+  // jamais sous un seul total — voir lib/services/payment-labels.ts.
+  const paymentsByKey = new Map<string, { method: string; label: string; amount: number }>();
+  for (const r of payRows.rows) {
+    const amount = Number(r.amount);
+    if (amount === 0) continue;
+    const label = paymentGroupLabel(r.method, r.label);
+    const key = `${r.method}\u0000${label}`;
+    const cur = paymentsByKey.get(key);
+    if (cur) cur.amount += amount;
+    else paymentsByKey.set(key, { method: r.method, label, amount });
+  }
+  const payments = Array.from(paymentsByKey.values()).sort((a, b) => b.amount - a.amount);
 
   const tva = tvaRows.rows.map((r) => ({
     rate: Number(r.rate), base_ht: Number(r.base_ht), tva: Number(r.tva), ttc: Number(r.ttc),
