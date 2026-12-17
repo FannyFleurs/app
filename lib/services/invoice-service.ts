@@ -2,7 +2,8 @@ import { withTransaction } from '@/lib/db/client';
 import { FiscalCore } from '@/lib/fiscal/core';
 import { loadInvoiceSettings } from '@/lib/settings/invoice-server';
 import { paymentTermLabel, computeDueDate } from '@/lib/settings/payment-terms';
-import { joinPaymentMethods } from './payment-labels';
+import { joinPaymentMethods, paymentMethodLabel } from './payment-labels';
+import { lineDiscountPct } from './invoice-discount';
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -162,15 +163,16 @@ export class InvoiceService {
         const ttc = Number(l.unit_price_ttc);
         const rate = Number(l.tax_rate);
         const unitHt = Number((ttc / (1 + rate / 100)).toFixed(4));
+        const discount = Number(l.discount_amount);
         await client.query(
           `INSERT INTO invoice_lines
              (organization_id, invoice_id, line_index, label, quantity,
-              unit_price_ht, discount_pct, tax_rate, tax_rate_code,
+              unit_price_ht, discount_pct, discount_amount, tax_rate, tax_rate_code,
               line_ht, line_tva, line_ttc, sale_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
           [
             args.organizationId, inv.rows[0]!.id, l.line_index, l.label, l.quantity,
-            unitHt, 0, rate, l.tax_rate_code,
+            unitHt, lineDiscountPct(ttc, Number(l.quantity), discount), discount, rate, l.tax_rate_code,
             l.line_ht, l.line_tva, l.line_ttc, s.id,
           ],
         );
@@ -340,10 +342,10 @@ export class InvoiceService {
       const invoiceId = inv.rows[0]!.id;
 
       const linesRes = await client.query<{
-        sale_id: string; label: string; unit_price_ttc: string; quantity: string;
+        sale_id: string; label: string; unit_price_ttc: string; quantity: string; discount_amount: string;
         tax_rate: string; tax_rate_code: string; line_ht: string; line_tva: string; line_ttc: string;
       }>(
-        `SELECT sale_id, label, unit_price_ttc, quantity, tax_rate, tax_rate_code,
+        `SELECT sale_id, label, unit_price_ttc, quantity, discount_amount, tax_rate, tax_rate_code,
                 line_ht, line_tva, line_ttc
            FROM sale_lines WHERE sale_id = ANY($1::uuid[]) ORDER BY sale_id, line_index`,
         [args.saleIds],
@@ -355,12 +357,17 @@ export class InvoiceService {
       for (const l of linesRes.rows) {
         const rate = Number(l.tax_rate);
         const unitHt = round4(Number(l.unit_price_ttc) / (1 + rate / 100));
+        const discount = Number(l.discount_amount);
         await client.query(
           `INSERT INTO invoice_lines
              (organization_id, invoice_id, line_index, label, quantity,
-              unit_price_ht, discount_pct, tax_rate, tax_rate_code, line_ht, line_tva, line_ttc, sale_id)
-           VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,$12)`,
-          [args.organizationId, invoiceId, idx++, l.label, l.quantity, unitHt, rate, l.tax_rate_code, l.line_ht, l.line_tva, l.line_ttc, l.sale_id],
+              unit_price_ht, discount_pct, discount_amount, tax_rate, tax_rate_code, line_ht, line_tva, line_ttc, sale_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          [
+            args.organizationId, invoiceId, idx++, l.label, l.quantity, unitHt,
+            lineDiscountPct(Number(l.unit_price_ttc), Number(l.quantity), discount), discount,
+            rate, l.tax_rate_code, l.line_ht, l.line_tva, l.line_ttc, l.sale_id,
+          ],
         );
       }
 
@@ -440,7 +447,9 @@ export class InvoiceService {
 
       await client.query(
         `UPDATE invoices SET status = 'paid', paid_at = now(), payment_method = $2, updated_at = now() WHERE id = $1`,
-        [inv.id, args.method],
+        // Libellé (« Virement »), pas le code brut (« transfer ») : c'est ce
+        // champ qui est imprimé en « Mode de règlement » sur la facture.
+        [inv.id, paymentMethodLabel(args.method)],
       );
 
       // Crédite le solde en compte (le règlement réduit la dette du client).
