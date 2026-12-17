@@ -21,7 +21,16 @@ interface GiftCard {
   beneficiary_id?: string | null;
   beneficiary_name?: string | null;
   beneficiary_phone?: string | null;
+  /** 'pos' (vendue en caisse), 'online' (achetée en ligne), 'manual' (ajoutée
+   *  manuellement, ex. Fidélité -> Ajouter, sans vente ni achat en ligne). */
+  origin?: 'pos' | 'online' | 'manual';
 }
+
+const ORIGIN: Record<string, { label: string; tone: 'success' | 'soft' | 'warning' | 'neutral' | 'danger' }> = {
+  pos: { label: 'Boutique', tone: 'neutral' },
+  online: { label: 'En ligne', tone: 'soft' },
+  manual: { label: 'Ajout manuel', tone: 'warning' },
+};
 
 const STATUS: Record<string, { label: string; tone: 'success' | 'soft' | 'warning' | 'neutral' | 'danger' }> = {
   active: { label: 'Active', tone: 'success' },
@@ -174,7 +183,10 @@ export default function GiftCardsAdmin() {
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Badge tone={s.tone}>{s.label}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge tone={s.tone}>{s.label}</Badge>
+                      {c.origin && <Badge tone={ORIGIN[c.origin]!.tone}>{ORIGIN[c.origin]!.label}</Badge>}
+                    </div>
                     <span className="text-xs text-ink-soft">
                       Émise le {new Date(c.issued_at).toLocaleDateString('fr-FR')}
                     </span>
@@ -203,6 +215,7 @@ export default function GiftCardsAdmin() {
                   <th className="text-right px-4 py-3">Initial</th>
                   <th className="text-right px-4 py-3">Solde</th>
                   <th className="text-center px-4 py-3">Statut</th>
+                  <th className="text-center px-4 py-3">Origine</th>
                   <th className="text-left px-4 py-3">Émise le</th>
                   <th className="text-right px-4 py-3"></th>
                 </tr>
@@ -229,6 +242,9 @@ export default function GiftCardsAdmin() {
                       <td className="px-4 py-3 text-right">{formatEUR(Number(c.initial_amount))}</td>
                       <td className="px-4 py-3 text-right font-medium">{formatEUR(Number(c.balance))}</td>
                       <td className="px-4 py-3 text-center"><Badge tone={s.tone}>{s.label}</Badge></td>
+                      <td className="px-4 py-3 text-center">
+                        {c.origin && <Badge tone={ORIGIN[c.origin]!.tone}>{ORIGIN[c.origin]!.label}</Badge>}
+                      </td>
                       <td className="px-4 py-3 text-ink-soft text-xs">
                         {new Date(c.issued_at).toLocaleDateString('fr-FR')}
                       </td>

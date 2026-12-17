@@ -37,25 +37,41 @@ export async function GET(req: Request) {
   const has = (c: string) => cols.has(c);
 
   // SELECT défensif : on n'utilise que les colonnes qui existent vraiment.
+  // Préfixées `gc.` : online_gift_card_orders (jointe plus bas pour calculer
+  // l'origine) a elle-même une colonne `buyer_name`, sans quoi la colonne
+  // deviendrait ambiguë.
   const buyerCols = has('buyer_name')
-    ? `buyer_name, buyer_phone, buyer_email`
+    ? `gc.buyer_name, gc.buyer_phone, gc.buyer_email`
     : `NULL AS buyer_name, NULL AS buyer_phone, NULL AS buyer_email`;
-  const benefCol = has('beneficiary_id') ? `beneficiary_id` : `NULL AS beneficiary_id`;
+  const benefCol = has('beneficiary_id') ? `gc.beneficiary_id` : `NULL AS beneficiary_id`;
   // Colonne `kind` (migration 0054) : bon d'achat vs carte cadeau. Défaut
   // 'gift_card' quand la migration n'est pas encore appliquée.
-  const kindCol = has('kind') ? `kind` : `'gift_card' AS kind`;
+  const kindCol = has('kind') ? `gc.kind` : `'gift_card' AS kind`;
 
   let rows: Array<Record<string, unknown>> = [];
   try {
     const r = await query<Record<string, unknown>>(
-      `SELECT id, code, initial_amount::text, balance::text, status,
-              issued_at, expires_at,
+      // Origine : gc.sale_id posé UNIQUEMENT par une vraie vente POS
+      // (SaleService.validate, en SQL direct) ; une carte vendue en ligne
+      // n'a jamais de sale_id (GiftCardService.create ne le renseigne pas)
+      // mais est TOUJOURS référencée par online_gift_card_orders.gift_card_id
+      // (fulfillOnlineGiftCardCheckout) ; ce qui n'est ni l'un ni l'autre a
+      // été ajouté manuellement (ex. Fidélité -> Ajouter, GiftCardService
+      // .create appelé directement, sans vente).
+      `SELECT gc.id, gc.code, gc.initial_amount::text, gc.balance::text, gc.status,
+              gc.issued_at, gc.expires_at,
               ${buyerCols},
               ${benefCol},
-              ${kindCol}
-         FROM gift_cards
-        WHERE organization_id = $1
-        ORDER BY issued_at DESC
+              ${kindCol},
+              CASE
+                WHEN gc.sale_id IS NOT NULL THEN 'pos'
+                WHEN ogco.id IS NOT NULL THEN 'online'
+                ELSE 'manual'
+              END AS origin
+         FROM gift_cards gc
+         LEFT JOIN online_gift_card_orders ogco ON ogco.gift_card_id = gc.id
+        WHERE gc.organization_id = $1
+        ORDER BY gc.issued_at DESC
         LIMIT 200`,
       [g.user.organizationId],
     );
