@@ -3,7 +3,7 @@ import PDFDocument from 'pdfkit';
 import { formatEurPdf } from './money';
 import type { InvoiceSaleGroup } from './invoice-lines';
 import {
-  formatDiscountPct, invoicePaymentMethodLabel, lineDiscountHt, totalDiscountHt,
+  invoicePaymentMethodLabel, lineDiscountHt, totalDiscountHt,
 } from './invoice-discount';
 
 // Arimo (métriques compatibles Arial), déjà utilisée pour l'impression des
@@ -227,11 +227,14 @@ export async function renderInvoicePdf(
     // Table des lignes (décalée pour laisser la place à la 2ᵉ ligne méta).
     const tableTop = 300;
     doc.font('Arimo-Bold').fontSize(9).fillColor('#666');
-    doc.text('DÉSIGNATION', 48, tableTop);
-    doc.text('QTÉ', 340, tableTop, { width: 30, align: 'right' });
-    doc.text('PU HT', 375, tableTop, { width: 50, align: 'right' });
-    doc.text('TVA', 430, tableTop, { width: 25, align: 'right' });
-    doc.text('TOTAL HT', 460, tableTop, { width: 80, align: 'right' });
+    // Colonnes : la remise de chaque article (HT) a sa propre colonne, de
+    // sorte que PU HT x QTÉ - REMISE = TOTAL HT se lit sur la ligne.
+    doc.text('DÉSIGNATION', COL.label.x, tableTop);
+    doc.text('QTÉ', COL.qty.x, tableTop, { width: COL.qty.w, align: 'right' });
+    doc.text('PU HT', COL.unit.x, tableTop, { width: COL.unit.w, align: 'right' });
+    doc.text('REMISE', COL.disc.x, tableTop, { width: COL.disc.w, align: 'right' });
+    doc.text('TVA', COL.tva.x, tableTop, { width: COL.tva.w, align: 'right' });
+    doc.text('TOTAL HT', COL.total.x, tableTop, { width: COL.total.w, align: 'right' });
 
     drawHr(doc, tableTop + 14);
 
@@ -253,10 +256,8 @@ export async function renderInvoicePdf(
       // tracer le fond d'un seul tenant et gérer un saut de page propre.
       const headerH = grouped && g.receipt ? 15 : 0;
       doc.font('Arimo').fontSize(9);
-      // Ligne remisée : une sous-ligne « Remise x % (-y € HT) » sous l'article.
       const lineHeights = g.lines.map(
-        (l) => Math.max(doc.heightOfString(l.label, { width: 280 }), 12) + 4
-          + (lineDiscountHt(l) > 0 ? DISCOUNT_ROW_H : 0),
+        (l) => Math.max(doc.heightOfString(l.label, { width: COL.label.w }), 12) + 4,
       );
       const bodyH = lineHeights.reduce((a, b) => a + b, 0);
       let commentH = 0;
@@ -291,21 +292,17 @@ export async function renderInvoicePdf(
         const l = g.lines[i]!;
         const startY = y;
         doc.font('Arimo').fontSize(9).fillColor('#000');
-        doc.text(l.label, 48, startY, { width: 280 });
-        doc.text(String(l.quantity), 340, startY, { width: 30, align: 'right' });
-        doc.text(formatEurPdf(l.unit_price_ht), 375, startY, { width: 50, align: 'right' });
-        doc.text(`${l.tax_rate}%`, 430, startY, { width: 25, align: 'right' });
-        doc.text(formatEurPdf(l.line_ht), 460, startY, { width: 80, align: 'right' });
+        doc.text(l.label, COL.label.x, startY, { width: COL.label.w });
+        doc.text(String(l.quantity), COL.qty.x, startY, { width: COL.qty.w, align: 'right' });
+        doc.text(formatEurPdf(l.unit_price_ht), COL.unit.x, startY, { width: COL.unit.w, align: 'right' });
         const discHt = lineDiscountHt(l);
         if (discHt > 0) {
-          const rowY = startY + lineHeights[i]! - DISCOUNT_ROW_H - 2;
-          const pct = l.discount_pct > 0
-            ? l.discount_pct
-            : (l.unit_price_ht * l.quantity > 0 ? (discHt / (l.unit_price_ht * l.quantity)) * 100 : 0);
-          doc.font('Arimo').fontSize(8.5).fillColor('#2F6B3F')
-            .text(`Remise ${formatDiscountPct(pct)} (-${formatEurPdf(discHt)} HT)`, 56, rowY, { width: 272 });
+          doc.fillColor('#2F6B3F')
+            .text(`-${formatEurPdf(discHt)}`, COL.disc.x, startY, { width: COL.disc.w, align: 'right' });
           doc.fillColor('#000');
         }
+        doc.text(`${l.tax_rate}%`, COL.tva.x, startY, { width: COL.tva.w, align: 'right' });
+        doc.text(formatEurPdf(l.line_ht), COL.total.x, startY, { width: COL.total.w, align: 'right' });
         y = startY + lineHeights[i]!;
       }
 
@@ -458,8 +455,15 @@ export async function renderInvoicePdf(
   });
 }
 
-/** Hauteur de la sous-ligne « Remise » imprimée sous un article remisé. */
-const DISCOUNT_ROW_H = 12;
+/** Colonnes du tableau des lignes (x, largeur), de 48 à 540. */
+const COL = {
+  label: { x: 48, w: 222 },
+  qty: { x: 275, w: 30 },
+  unit: { x: 310, w: 58 },
+  disc: { x: 372, w: 58 },
+  tva: { x: 434, w: 30 },
+  total: { x: 468, w: 72 },
+} as const;
 
 function drawHr(doc: PDFKit.PDFDocument, y: number) {
   doc.moveTo(48, y).lineTo(548, y).strokeColor('#DDD').lineWidth(0.5).stroke().strokeColor('#000');
