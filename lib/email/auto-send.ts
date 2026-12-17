@@ -48,6 +48,9 @@ export async function autoSendInvoiceIfEnabled(
     if (!res.ok) {
       // eslint-disable-next-line no-console
       console.error('[email.auto.invoice]', invoiceId, res.error, res.detail ?? '');
+    } else {
+      // Date du premier envoi (page Facturation, texte des relances).
+      await query(`UPDATE invoices SET sent_at = COALESCE(sent_at, now()) WHERE id = $1`, [invoiceId]);
     }
   } catch (err) {
     // eslint-disable-next-line no-console

@@ -9,6 +9,7 @@ import { renderReceiptPdf, type ReceiptSnapshot, type OrgInfo } from './receipt-
 /** Génère le PDF d'une facture (mêmes données que la route /pdf). */
 export async function buildInvoicePdf(invoiceId: string, organizationId: string): Promise<{
   buffer: Buffer; number: string; customer_email: string | null; customer_name: string | null;
+  emitter_name: string;
 } | null> {
   const inv = await query<{
     number: string; invoice_type: string; status: string;
@@ -72,7 +73,10 @@ export async function buildInvoicePdf(invoiceId: string, organizationId: string)
       address: r.customer_address, email: r.customer_email, phone: r.customer_phone,
       public_service_code: r.customer_service_code },
   );
-  return { buffer, number: r.number, customer_email: r.customer_email, customer_name: r.customer_display };
+  return {
+    buffer, number: r.number, customer_email: r.customer_email, customer_name: r.customer_display,
+    emitter_name: emitter.name,
+  };
 }
 
 /** Génère le PDF d'un ticket (mêmes données que la route /pdf). */
