@@ -27,11 +27,12 @@ describe.skipIf(!hasDb)('Relance de facture impayée', () => {
   let organizationId: string;
   let storeId: string;
   let customerId: string;
+  const orgName = `Test Reminder ${randomUUID()}`;
 
   beforeAll(async () => {
     const org = await query<{ id: string }>(
       `INSERT INTO organizations (name, legal_name) VALUES ($1, $1) RETURNING id`,
-      [`Test Reminder ${randomUUID()}`],
+      [orgName],
     );
     organizationId = org.rows[0]!.id;
     const store = await query<{ id: string }>(
@@ -93,6 +94,29 @@ describe.skipIf(!hasDb)('Relance de facture impayée', () => {
     const id = await makeInvoice('paid', null);
     const res = await call(id);
     expect(res.status).toBe(409);
+  });
+
+  it('sans signature configurée, la relance est signée du nom (boutique ou, à défaut, organisation) émetteur', async () => {
+    sendResult = { ok: true };
+    const id = await makeInvoice('sent', '2026-11-03T09:00:00Z');
+    await call(id);
+    const mail = sent.at(-1)!;
+    expect(mail.html).toContain(`Cordialement,<br>${orgName}`);
+  });
+
+  it('une signature configurée (Réglages -> Factures) remplace le nom de la boutique', async () => {
+    sendResult = { ok: true };
+    await query(
+      `INSERT INTO settings (organization_id, key, value)
+       VALUES ($1, 'invoice_signature', $2)
+       ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value`,
+      [organizationId, JSON.stringify({ signature: 'Fanny Dupont' })],
+    );
+    const id = await makeInvoice('sent', '2026-11-03T09:00:00Z');
+    await call(id);
+    const mail = sent.at(-1)!;
+    expect(mail.html).toContain('Cordialement,<br>Fanny Dupont');
+    expect(mail.html).not.toContain(`Cordialement,<br>${orgName}`);
   });
 
   it('email non configuré : erreur explicite et relance non comptée', async () => {

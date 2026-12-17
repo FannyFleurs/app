@@ -148,6 +148,24 @@ export default function InvoicingSettingsForm({ stores, canEdit, lockedStoreId }
             </div>
           </div>
 
+          <div className="card p-5 space-y-4">
+            <div>
+              <h2 className="font-semibold">Signature des relances</h2>
+              <p className="text-xs text-ink-soft mt-1">
+                Nom affiché sous « Cordialement, » dans les emails de relance de facture
+                impayée — <strong>commune à toutes les boutiques</strong>. Laissée vide, la
+                relance est signée du nom de la boutique émettrice.
+              </p>
+            </div>
+            <label className="block text-sm max-w-sm">
+              <span className="text-ink-soft">Signature</span>
+              <input className="input mt-1" disabled={!canEdit}
+                     value={form.signature}
+                     onChange={(e) => patch('signature', e.target.value)}
+                     placeholder="Fanny Dupont" />
+            </label>
+          </div>
+
           {error && <div className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
           {saved && <div className="rounded-xl bg-success/10 px-3 py-2 text-sm text-success">✓ Enregistré</div>}
 

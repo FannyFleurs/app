@@ -7,6 +7,7 @@ import { audit } from '@/lib/audit/log';
 import { sendOrgEmail } from '@/lib/email/send';
 import { buildInvoicePdf } from '@/lib/services/pdf-builders';
 import { buildReminderEmail } from '@/lib/services/invoice-reminder';
+import { loadInvoiceSignature } from '@/lib/settings/invoice-server';
 
 const schema = z.object({
   email: z.string().email().optional(), // si omis, on prend l'email du client
@@ -64,11 +65,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const pdf = await buildInvoicePdf(invoice.id, g.user.organizationId);
   if (!pdf) return jsonError('NOT_FOUND', 404);
 
+  // Signature personnelle (Réglages -> Factures), commune à toutes les
+  // boutiques — prime sur le nom de la boutique émettrice, qui reste le
+  // repli tant qu'aucune signature n'est configurée.
+  const signature = await loadInvoiceSignature(g.user.organizationId);
   const { subject, html } = buildReminderEmail({
     number: invoice.number,
     sentAt: invoice.sent_at,
     issueDate: invoice.issue_date,
-    shopName: pdf.emitter_name,
+    shopName: signature || pdf.emitter_name,
   });
   const res = await sendOrgEmail({
     organizationId: g.user.organizationId,

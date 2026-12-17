@@ -71,7 +71,7 @@ export default function InvoiceReminderModal({
             <p key={i} className="whitespace-pre-line">{p}</p>
           ))}
           <p className="text-xs text-ink-soft">
-            Signé du nom de la boutique, avec la facture jointe en PDF.
+            Facture jointe en PDF. Signature modifiable dans Réglages → Facturation.
           </p>
         </div>
 
