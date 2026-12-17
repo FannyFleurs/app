@@ -5,6 +5,8 @@ export interface InvoicePdfLine {
   quantity: number;
   unit_price_ht: number;
   discount_pct: number;
+  /** Remise de la ligne en euros TTC (reprise de la vente ; absente = 0). */
+  discount_amount?: number;
   tax_rate: number;
   line_ht: number;
   line_tva: number;
@@ -36,10 +38,10 @@ export async function loadInvoiceGroups(
 ): Promise<{ lines: InvoicePdfLine[]; groups: InvoiceSaleGroup[] }> {
   const res = await query<{
     sale_id: string | null;
-    label: string; quantity: string; unit_price_ht: string; discount_pct: string;
+    label: string; quantity: string; unit_price_ht: string; discount_pct: string; discount_amount: string;
     tax_rate: string; line_ht: string; line_tva: string; line_ttc: string;
   }>(
-    `SELECT sale_id::text, label, quantity::text, unit_price_ht::text, discount_pct::text,
+    `SELECT sale_id::text, label, quantity::text, unit_price_ht::text, discount_pct::text, discount_amount::text,
             tax_rate::text, line_ht::text, line_tva::text, line_ttc::text
        FROM invoice_lines WHERE invoice_id = $1 ORDER BY line_index`,
     [invoiceId],
@@ -50,6 +52,7 @@ export async function loadInvoiceGroups(
     quantity: Number(l.quantity),
     unit_price_ht: Number(l.unit_price_ht),
     discount_pct: Number(l.discount_pct),
+    discount_amount: Number(l.discount_amount),
     tax_rate: Number(l.tax_rate),
     line_ht: Number(l.line_ht),
     line_tva: Number(l.line_tva),

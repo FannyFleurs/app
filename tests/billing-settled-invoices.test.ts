@@ -101,7 +101,8 @@ describe.skipIf(!hasDb)('Facturation — bascule des factures en attente vers so
     expect(settled).toBeTruthy();
     expect(settled!.number).toBe(inv.number);
     expect(settled!.total_ttc).toBe(200);
-    expect(settled!.payment_method).toBe('card');
+    // Libellé imprimé sur la facture (« Carte bancaire »), plus le code brut.
+    expect(settled!.payment_method).toBe('Carte bancaire');
     expect(settled!.paid_at).toBeTruthy();
   });
 

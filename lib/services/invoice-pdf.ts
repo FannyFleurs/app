@@ -2,6 +2,9 @@ import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { formatEurPdf } from './money';
 import type { InvoiceSaleGroup } from './invoice-lines';
+import {
+  formatDiscountPct, invoicePaymentMethodLabel, lineDiscountHt, totalDiscountHt,
+} from './invoice-discount';
 
 // Arimo (métriques compatibles Arial), déjà utilisée pour l'impression des
 // étiquettes et des tickets thermiques — remplace la police de base de
@@ -37,6 +40,8 @@ export interface InvoicePdfData {
     quantity: number;
     unit_price_ht: number;
     discount_pct: number;
+    /** Remise de la ligne en euros TTC (0 / absent si aucune). */
+    discount_amount?: number;
     tax_rate: number;
     line_ht: number;
     line_tva: number;
@@ -184,17 +189,24 @@ export async function renderInvoicePdf(
       if (invoice.payment_method) doc.text('Mode de règlement', 48, meta2Y, { width: 140 });
       if (paid && invoice.paid_at) doc.text('Date de règlement', 200, meta2Y, { width: 140 });
       doc.fillColor('#000').font('Arimo-Bold');
-      if (invoice.payment_method) doc.text(invoice.payment_method, 48, meta2Y + 12, { width: 140 });
+      if (invoice.payment_method) doc.text(invoicePaymentMethodLabel(invoice.payment_method), 48, meta2Y + 12, { width: 140 });
       if (paid && invoice.paid_at) doc.text(fmtDate(invoice.paid_at), 200, meta2Y + 12, { width: 140 });
     }
 
     const bank = emitter.bank;
+    // Remises : total HT des remises de ligne (remise article + part de la
+    // remise panier). Affiché dans le bloc des totaux s'il est non nul.
+    const allLines = invoice.groups && invoice.groups.length > 0
+      ? invoice.groups.flatMap((g) => g.lines)
+      : invoice.lines;
+    const discountTotalHt = totalDiscountHt(allLines);
     // Hauteur du bloc de pied (totaux, conditions de règlement, mention
     // « acquittée », RIB), mesurée AVANT tout tracé — voir son usage plus
     // bas. `doc.heightOfString` modifie la police/taille courante du
     // document comme `doc.text` ; on la restaure après usage.
     function measureFooterHeight(): number {
       let h = 12 + 14 + invoice.tva_breakdown.length * 13 + 14 + 8 + 28; // hr+Total HT+TVA(s)+Total TVA+hr+TOTAL TTC
+      if (discountTotalHt > 0) h += 14 + 14; // Total HT avant remises + Remises
       if (invoice.payment_terms) {
         doc.font('Arimo').fontSize(9);
         h += 12 + doc.heightOfString(invoice.payment_terms, { width: 480 }) + 10;
@@ -241,8 +253,10 @@ export async function renderInvoicePdf(
       // tracer le fond d'un seul tenant et gérer un saut de page propre.
       const headerH = grouped && g.receipt ? 15 : 0;
       doc.font('Arimo').fontSize(9);
+      // Ligne remisée : une sous-ligne « Remise x % (-y € HT) » sous l'article.
       const lineHeights = g.lines.map(
-        (l) => Math.max(doc.heightOfString(l.label, { width: 280 }), 12) + 4,
+        (l) => Math.max(doc.heightOfString(l.label, { width: 280 }), 12) + 4
+          + (lineDiscountHt(l) > 0 ? DISCOUNT_ROW_H : 0),
       );
       const bodyH = lineHeights.reduce((a, b) => a + b, 0);
       let commentH = 0;
@@ -282,6 +296,16 @@ export async function renderInvoicePdf(
         doc.text(formatEurPdf(l.unit_price_ht), 375, startY, { width: 50, align: 'right' });
         doc.text(`${l.tax_rate}%`, 430, startY, { width: 25, align: 'right' });
         doc.text(formatEurPdf(l.line_ht), 460, startY, { width: 80, align: 'right' });
+        const discHt = lineDiscountHt(l);
+        if (discHt > 0) {
+          const rowY = startY + lineHeights[i]! - DISCOUNT_ROW_H - 2;
+          const pct = l.discount_pct > 0
+            ? l.discount_pct
+            : (l.unit_price_ht * l.quantity > 0 ? (discHt / (l.unit_price_ht * l.quantity)) * 100 : 0);
+          doc.font('Arimo').fontSize(8.5).fillColor('#2F6B3F')
+            .text(`Remise ${formatDiscountPct(pct)} (-${formatEurPdf(discHt)} HT)`, 56, rowY, { width: 272 });
+          doc.fillColor('#000');
+        }
         y = startY + lineHeights[i]!;
       }
 
@@ -318,6 +342,16 @@ export async function renderInvoicePdf(
     const labelW = 100;
     const valueX = 460;
     const valueW = 80;
+
+    if (discountTotalHt > 0) {
+      doc.text('Total HT avant remises', totalsX, y, { width: labelW + 20 });
+      doc.text(formatEurPdf(invoice.total_ht + discountTotalHt), valueX, y, { width: valueW, align: 'right' });
+      y += 14;
+      doc.fillColor('#2F6B3F').text('Remises', totalsX, y, { width: labelW });
+      doc.text(`-${formatEurPdf(discountTotalHt)}`, valueX, y, { width: valueW, align: 'right' });
+      doc.fillColor('#000');
+      y += 14;
+    }
 
     doc.text('Total HT', totalsX, y, { width: labelW });
     doc.text(formatEurPdf(invoice.total_ht), valueX, y, { width: valueW, align: 'right' });
@@ -423,6 +457,9 @@ export async function renderInvoicePdf(
     doc.end();
   });
 }
+
+/** Hauteur de la sous-ligne « Remise » imprimée sous un article remisé. */
+const DISCOUNT_ROW_H = 12;
 
 function drawHr(doc: PDFKit.PDFDocument, y: number) {
   doc.moveTo(48, y).lineTo(548, y).strokeColor('#DDD').lineWidth(0.5).stroke().strokeColor('#000');
