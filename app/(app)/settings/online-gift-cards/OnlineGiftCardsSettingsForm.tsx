@@ -13,6 +13,7 @@ interface Data {
   allow_custom_amount: boolean;
   min_amount: number;
   max_amount: number;
+  notification_email: string | null;
 }
 
 /** Parse un montant saisi à la française (virgule ou point décimal). */
@@ -48,6 +49,14 @@ export default function OnlineGiftCardsSettingsForm(
   const [commerceSaved, setCommerceSaved] = useState(false);
   const [commerceError, setCommerceError] = useState<string | null>(null);
 
+  // Notification de vente : adresse avertie par email à chaque carte vendue
+  // en ligne (voir lib/services/online-gift-card-delivery.ts) — brouillon
+  // local, enregistré explicitement comme les montants ci-dessus.
+  const [notificationEmail, setNotificationEmail] = useState('');
+  const [notificationSaving, setNotificationSaving] = useState(false);
+  const [notificationSaved, setNotificationSaved] = useState(false);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
+
   function applyCommerceFromServer(j: Data) {
     setPresetAmounts(j.preset_amounts.map(String));
     setAllowCustom(j.allow_custom_amount);
@@ -65,6 +74,7 @@ export default function OnlineGiftCardsSettingsForm(
       setEnabled(j.enabled);
       setOrigins(j.allowed_origins);
       applyCommerceFromServer(j);
+      setNotificationEmail(j.notification_email ?? '');
     }
   }
   useEffect(() => { void load(); }, [storeId]);
@@ -72,6 +82,7 @@ export default function OnlineGiftCardsSettingsForm(
   async function save(patch: Partial<{
     enabled: boolean; allowed_origins: string[];
     preset_amounts: number[]; allow_custom_amount: boolean; min_amount: number; max_amount: number;
+    notification_email: string | null;
   }>) {
     setSaving(true); setError(null); setSaved(false);
     const r = await fetch('/api/settings/online-gift-cards', {
@@ -89,6 +100,18 @@ export default function OnlineGiftCardsSettingsForm(
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
     return { ok: true as const, settings: j };
+  }
+
+  async function saveNotificationEmail() {
+    setNotificationError(null);
+    const trimmed = notificationEmail.trim();
+    setNotificationSaving(true);
+    const res = await save({ notification_email: trimmed || null });
+    setNotificationSaving(false);
+    if (!res.ok) { setNotificationError(res.message); return; }
+    setNotificationEmail(res.settings.notification_email ?? '');
+    setNotificationSaved(true);
+    setTimeout(() => setNotificationSaved(false), 2500);
   }
 
   async function toggleEnabled(next: boolean) {
@@ -366,6 +389,37 @@ export default function OnlineGiftCardsSettingsForm(
           </p>
         </div>
       )}
+
+      <div className="card p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold">Notification de vente</h2>
+          <p className="mt-0.5 text-xs text-ink-soft">
+            Adresse email avertie à chaque carte cadeau vendue en ligne pour cette boutique. Laissez vide pour ne
+            recevoir aucune notification.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="email"
+            className="input h-10 flex-1"
+            placeholder="boutique@exemple.fr"
+            value={notificationEmail}
+            disabled={!canEdit || notificationSaving}
+            onChange={(e) => setNotificationEmail(e.target.value)}
+          />
+          {canEdit && (
+            <button
+              className="btn-soft text-sm h-10 px-4 whitespace-nowrap"
+              disabled={notificationSaving}
+              onClick={() => void saveNotificationEmail()}
+            >
+              {notificationSaving ? 'Enregistrement…' : 'Enregistrer'}
+            </button>
+          )}
+        </div>
+        {notificationSaved && <p className="text-sm text-success">✓ Adresse enregistrée</p>}
+        {notificationError && <p className="text-sm text-danger">{notificationError}</p>}
+      </div>
 
       <div className="card p-5 space-y-4">
         <div>

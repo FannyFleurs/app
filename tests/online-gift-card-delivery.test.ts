@@ -49,8 +49,11 @@ const giftCards = [{
 let orders: FakeOrderRow[] = [];
 let sentEmails: FakeEmail[] = [];
 let sendShouldFail = false;
+/** Réglage « notification de vente » simulé, clé = `online_gift_cards[:storeId]`. */
+let notificationEmailByKey: Record<string, string> = {};
 
 function resetFakeDb() {
+  notificationEmailByKey = {};
   orders = [{
     id: 'order-1', organization_id: 'org-a-uuid', store_id: null, public_reference: 'GC-AAAAAAAA',
     amount_cents: 5000,
@@ -110,6 +113,17 @@ const queryMock = vi.fn(async (text: string, params: unknown[] = []) => {
     const row = orders.find((o) => o.id === orderId);
     if (row) { row.delivery_status = 'failed'; row.delivery_error = error; }
     return { rows: [], rowCount: row ? 1 : 0 };
+  }
+  if (text.includes('SELECT value FROM settings')) {
+    const [, key] = params as [string, string];
+    const email = notificationEmailByKey[key];
+    if (!email) return { rows: [], rowCount: 0 };
+    return { rows: [{ value: { enabled: true, public_key: 'hp_gc_test', notification_email: email } }], rowCount: 1 };
+  }
+  if (text.includes('INSERT INTO settings')) {
+    // loadOnlineGiftCards crée le réglage (clé publique) à sa première
+    // lecture pour une boutique — pas simulé en détail ici, juste accepté.
+    return { rows: [], rowCount: 1 };
   }
   throw new Error(`Requête non simulée : ${text}`);
 });
@@ -382,5 +396,47 @@ describe('multi-tenant', () => {
     expect(text).toContain('plante verte');
     expect(text).toContain('fanny fleurs');
     expect(text).toMatch(/utilisable dans nos boutiques/);
+  });
+});
+
+describe('Notification à la boutique (vente en ligne)', () => {
+  it("aucune adresse configurée : aucun email de notification, seul le client en reçoit un", async () => {
+    await deliverOnlineGiftCardOrder('order-1');
+    expect(sentEmails).toHaveLength(1); // le client uniquement
+    expect(sentEmails.some((e) => e.subject.includes('Carte cadeau vendue en ligne'))).toBe(false);
+  });
+
+  it("adresse configurée (sans boutique, repli organisation) : la boutique reçoit AUSSI une notification", async () => {
+    notificationEmailByKey['online_gift_cards'] = 'contact@atelier-sauge.fr';
+    await deliverOnlineGiftCardOrder('order-1');
+    const notif = sentEmails.find((e) => e.to === 'contact@atelier-sauge.fr');
+    expect(notif).toBeTruthy();
+    expect(notif!.subject).toContain('Carte cadeau vendue en ligne');
+    expect(notif!.subject).toContain('50,00');
+    expect(notif!.html).toContain('Jonathan Frissong'); // acheteur
+    expect(notif!.html).toContain('Guillaume Dupont'); // bénéficiaire
+    expect(notif!.html).toContain('GC-AAAAAAAA'); // référence
+  });
+
+  it("commande rattachée à une boutique : lit le réglage DE CETTE BOUTIQUE, pas celui de l'organisation", async () => {
+    order().store_id = 'store-pv-uuid';
+    notificationEmailByKey['online_gift_cards'] = 'contact@atelier-sauge.fr'; // org — ne doit PAS être utilisé
+    notificationEmailByKey['online_gift_cards:store-pv-uuid'] = 'plante-verte@atelier-sauge.fr';
+    await deliverOnlineGiftCardOrder('order-1');
+    const notif = sentEmails.find((e) => e.subject.includes('Carte cadeau vendue en ligne'));
+    expect(notif?.to).toBe('plante-verte@atelier-sauge.fr');
+  });
+
+  it("un échec de la notification boutique (fournisseur en panne) ne change PAS delivery_status (reste 'sent')", async () => {
+    notificationEmailByKey['online_gift_cards'] = 'contact@atelier-sauge.fr';
+    sendOrgEmailMock.mockImplementationOnce(async (args) => {
+      // Le PREMIER appel (notification boutique) échoue ; les appels
+      // suivants (email client) doivent fonctionner normalement.
+      sentEmails.push(args);
+      return { ok: false, error: 'PROVIDER_ERROR', detail: 'simulation' };
+    });
+    await deliverOnlineGiftCardOrder('order-1');
+    expect(order().delivery_status).toBe('sent');
+    expect(order().delivery_error).toBeNull();
   });
 });

@@ -5,7 +5,9 @@ import { formatEUR } from './money';
 import { renderGiftCardCertificatePdf } from './gift-card-certificate-pdf';
 import {
   buildGiftCardNotificationEmailHtml, buildGiftCardRecipientEmailHtml, buildBuyerConfirmationOnlyEmailHtml,
+  buildGiftCardShopNotificationEmailHtml,
 } from '@/lib/email/gift-card-template';
+import { loadOnlineGiftCards } from '@/lib/settings/online-gift-cards-server';
 
 /**
  * Distribution par email de la carte cadeau (étape 5, PDF en pièce jointe
@@ -158,6 +160,35 @@ export async function deliverOnlineGiftCardOrder(orderId: string): Promise<void>
       storeNames,
     });
     const pdfAttachment: EmailAttachment = { name: attachmentFileName(displayName, gc.code), content: pdfBuffer };
+
+    // Notification à LA BOUTIQUE (pas au client) — best-effort, totalement
+    // indépendante des envois ci-dessous : son échec (adresse non
+    // configurée, envoi email désactivé, erreur fournisseur) n'affecte
+    // jamais delivery_status, qui ne reflète que la distribution AU CLIENT.
+    // ATTENDUE (pas "fire and forget") : un environnement serverless peut
+    // geler/arrêter l'instance dès la réponse renvoyée, ce qui tuerait un
+    // envoi encore en vol.
+    try {
+      const ogcSettings = await loadOnlineGiftCards(order.organization_id, order.store_id);
+      if (ogcSettings.notification_email) {
+        await sendOrgEmail({
+          organizationId: order.organization_id,
+          storeId: order.store_id,
+          to: ogcSettings.notification_email,
+          subject: `Carte cadeau vendue en ligne — ${amountLabel}`,
+          html: buildGiftCardShopNotificationEmailHtml({
+            organizationName: displayName,
+            amountLabel,
+            buyerName: order.buyer_name,
+            holderName: order.recipient_name,
+            reference: order.public_reference,
+          }),
+        });
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[gift-cards.shop_notification]', orderId, err);
+    }
 
     const sends: Promise<{ ok: boolean; error?: string }>[] = [];
 

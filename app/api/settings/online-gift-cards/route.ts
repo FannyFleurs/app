@@ -20,6 +20,7 @@ const patchSchema = z.object({
   allow_custom_amount: z.boolean().optional(),
   min_amount: z.number().optional(),
   max_amount: z.number().optional(),
+  notification_email: z.string().email().max(160).nullable().optional(),
 });
 
 async function resolveStoreId(organizationId: string, rawStoreId: string | null): Promise<{ storeId: string | null } | { error: NextResponse }> {
@@ -106,6 +107,7 @@ export async function PATCH(req: Request) {
     allow_custom_amount,
     min_amount,
     max_amount,
+    notification_email: d.notification_email !== undefined ? d.notification_email : current.notification_email,
   };
   await saveOnlineGiftCards(g.user.organizationId, storeId, next, g.user.id);
 
@@ -117,6 +119,7 @@ export async function PATCH(req: Request) {
       enabled: next.enabled, allowed_origins_count: next.allowed_origins.length,
       preset_amounts: next.preset_amounts, allow_custom_amount: next.allow_custom_amount,
       min_amount: next.min_amount, max_amount: next.max_amount,
+      notification_email_set: !!next.notification_email,
     },
   });
 

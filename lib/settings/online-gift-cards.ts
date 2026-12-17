@@ -39,6 +39,12 @@ export interface OnlineGiftCardsSettings {
   min_amount: number;
   /** Montant maximum en euros (> min_amount). */
   max_amount: number;
+  /**
+   * Adresse avertie par email à chaque carte cadeau vendue en ligne pour
+   * cette boutique (émission réussie — voir online-gift-card-delivery.ts).
+   * `null` : aucune notification (comportement historique, avant ce champ).
+   */
+  notification_email: string | null;
 }
 
 export const ONLINE_GIFT_CARDS_DEFAULTS: OnlineGiftCardsSettings = {
@@ -50,6 +56,7 @@ export const ONLINE_GIFT_CARDS_DEFAULTS: OnlineGiftCardsSettings = {
   allow_custom_amount: true,
   min_amount: 10,
   max_amount: 500,
+  notification_email: null,
 };
 
 export function mergeOnlineGiftCardsDefaults(
@@ -66,6 +73,7 @@ export function mergeOnlineGiftCardsDefaults(
     allow_custom_amount: partial.allow_custom_amount ?? ONLINE_GIFT_CARDS_DEFAULTS.allow_custom_amount,
     min_amount: partial.min_amount ?? ONLINE_GIFT_CARDS_DEFAULTS.min_amount,
     max_amount: partial.max_amount ?? ONLINE_GIFT_CARDS_DEFAULTS.max_amount,
+    notification_email: typeof partial.notification_email === 'string' ? partial.notification_email : null,
   };
 }
 

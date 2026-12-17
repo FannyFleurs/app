@@ -198,6 +198,18 @@ const queryMock = vi.fn(async (text: string, params: unknown[] = []) => {
     if (row) { row.delivery_status = 'failed'; row.delivery_error = error; }
     return { rows: [], rowCount: row ? 1 : 0 };
   }
+  if (text.includes('SELECT value FROM settings')) {
+    // Aucune notification de vente configurée dans ce fichier (hors sujet
+    // ici — voir online-gift-card-delivery.test.ts pour ce comportement) :
+    // repli par défaut (notification_email absent), comme un réglage jamais
+    // configuré.
+    return { rows: [], rowCount: 0 };
+  }
+  if (text.includes('INSERT INTO settings')) {
+    // loadOnlineGiftCards crée le réglage (clé publique) à sa première
+    // lecture pour une boutique — pas simulé en détail ici, juste accepté.
+    return { rows: [], rowCount: 1 };
+  }
   throw new Error(`Requête (query) non simulée : ${text}`);
 });
 

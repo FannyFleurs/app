@@ -145,6 +145,37 @@ export function buildBuyerConfirmationOnlyEmailHtml(args: BuyerConfirmationArgs)
   `);
 }
 
+export interface GiftCardShopNotificationArgs {
+  organizationName: string;
+  amountLabel: string;
+  buyerName: string;
+  holderName: string;
+  reference: string;
+}
+
+/**
+ * Notification à LA BOUTIQUE (pas au client) qu'une carte cadeau vient
+ * d'être vendue en ligne — aucune notification de ce type n'existait avant
+ * ce champ (voir lib/settings/online-gift-cards.ts::notification_email) :
+ * sans ça, une vente en ligne restait invisible tant que personne ne
+ * consultait la liste des cartes cadeaux.
+ */
+export function buildGiftCardShopNotificationEmailHtml(args: GiftCardShopNotificationArgs): string {
+  const { organizationName, amountLabel, buyerName, holderName, reference } = args;
+  return renderEmailShell(organizationName, `
+    <tr><td style="padding:32px 32px 4px;">
+      <h1 style="margin:0;font-size:20px;color:#14211D;">Carte cadeau vendue en ligne</h1>
+    </td></tr>
+    <tr><td style="padding:8px 32px 20px;">
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#333333;">
+        Une carte cadeau d'un montant de <strong>${escapeHtml(amountLabel)}</strong> vient d'être achetée en ligne
+        par <strong>${escapeHtml(buyerName)}</strong>, au nom de <strong>${escapeHtml(holderName)}</strong>
+        (référence ${escapeHtml(reference)}).
+      </p>
+    </td></tr>
+  `);
+}
+
 /** Structure commune (en-tête organisation + pied de page) — sobre, responsive,
  *  compatible avec les principaux clients mail (tables, styles inline). */
 function renderEmailShell(organizationName: string, bodyRows: string): string {
