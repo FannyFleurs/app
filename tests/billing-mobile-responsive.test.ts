@@ -35,14 +35,16 @@ describe('BillingManager.tsx — solder une facture sans défilement horizontal 
   it('une carte par facture (md:hidden), bouton Solder en btn-primary, pleine largeur du groupe', () => {
     const idx = src.indexOf('Factures en attente de règlement');
     expect(idx).toBeGreaterThan(-1);
-    const block = src.slice(idx, idx + 3000);
+    // Fenêtre élargie : la carte mobile porte aussi la date d'envoi et le
+    // bouton « Relancer », avant « Solder ».
+    const block = src.slice(idx, idx + 4500);
     expect(block).toMatch(/<div className="md:hidden space-y-3">/);
     expect(block).toMatch(/<button className="btn-primary h-10 px-3 text-sm flex-1" onClick=\{\(\) => openSettle\(i\)\}>\s*Solder/);
   });
 
   it('le tableau desktop reste caché sur mobile (hidden md:block), pas de défilement horizontal requis pour Solder', () => {
     const idx = src.indexOf('Factures en attente de règlement');
-    const block = src.slice(idx, idx + 3000);
+    const block = src.slice(idx, idx + 4500);
     expect(block).toMatch(/<div className="hidden md:block overflow-x-auto">/);
   });
 

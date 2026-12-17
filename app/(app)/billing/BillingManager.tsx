@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import PageHeader from '@/components/PageHeader';
 import SendInvoiceEmailModal from '@/components/SendInvoiceEmailModal';
+import InvoiceReminderModal from '@/components/InvoiceReminderModal';
 
 interface CustomerRow {
   id: string;
@@ -27,6 +28,10 @@ interface InvoiceRow {
   due_date: string | null;
   total_ttc: number;
   status: string;
+  /** Date du premier envoi par email (null = jamais envoyée par email). */
+  sent_at: string | null;
+  last_reminder_at: string | null;
+  reminder_count: number;
 }
 interface SettledInvoiceRow {
   id: string;
@@ -35,6 +40,7 @@ interface SettledInvoiceRow {
   total_ttc: number;
   paid_at: string | null;
   payment_method: string | null;
+  sent_at: string | null;
 }
 interface Detail {
   customer: { id: string; name: string; account_balance: number; email: string | null };
@@ -101,6 +107,12 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
   const [sentId, setSentId] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [emailModalFor, setEmailModalFor] = useState<InvoiceRow | null>(null);
+
+  // Relance d'une facture impayée.
+  const [reminderFor, setReminderFor] = useState<InvoiceRow | null>(null);
+  const [reminding, setReminding] = useState(false);
+  const [reminderError, setReminderError] = useState<string | null>(null);
+  const [remindedId, setRemindedId] = useState<string | null>(null);
 
   // Tous les clients de cette liste ont un solde négatif (filtre serveur) —
   // leur somme (inversée) est donc le total réellement dû, toutes boutiques
@@ -222,6 +234,31 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
       setSendError(null);
       setEmailModalFor(inv);
     }
+  }
+
+  async function sendReminder(email?: string) {
+    if (!reminderFor || !detail) return;
+    setReminding(true); setReminderError(null);
+    const r = await fetch(`/api/invoices/${reminderFor.id}/reminder`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(email ? { email } : {}),
+    });
+    setReminding(false);
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      setReminderError(j.message ?? 'Échec de l\'envoi de la relance.');
+      return;
+    }
+    const id = reminderFor.id;
+    setReminderFor(null);
+    setRemindedId(id);
+    setTimeout(() => setRemindedId(null), 4000);
+    await loadDetail(detail.customer.id);
+  }
+
+  function openReminder(inv: InvoiceRow) {
+    setReminderError(null);
+    setReminderFor(inv);
   }
 
   function openSettle(inv: InvoiceRow) {
@@ -499,6 +536,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                             <span>Émise {dateFr(i.issue_date)} · Échéance {dateFr(i.due_date)}</span>
                             <span className="shrink-0 font-medium text-ink">{INVOICE_STATUS[i.status] ?? i.status}</span>
                           </div>
+                          <SentInfo inv={i} />
                           <div className="flex items-center gap-2 pt-1">
                             <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
                                className="btn-soft h-10 px-3 text-sm flex-1 justify-center">
@@ -513,6 +551,13 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                                 onClick={() => onSendClick(i)}
                               >
                                 {sendingId === i.id ? 'Envoi…' : 'Envoyer'}
+                              </button>
+                            )}
+                            {remindedId === i.id ? (
+                              <span className="flex-1 text-center text-sm text-success">✓ Relancée</span>
+                            ) : (
+                              <button className="btn-soft h-10 px-3 text-sm flex-1" onClick={() => openReminder(i)}>
+                                Relancer
                               </button>
                             )}
                             {canInvoice && (
@@ -531,6 +576,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                           <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
                             <th className="py-2 pr-2">N°</th>
                             <th className="py-2 pr-2">Émise</th>
+                            <th className="py-2 pr-2">Envoyée</th>
                             <th className="py-2 pr-2">Échéance</th>
                             <th className="py-2 pr-2">Statut</th>
                             <th className="py-2 pr-2 text-right">TTC</th>
@@ -542,6 +588,17 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                             <tr key={i.id} className="border-b border-border/60">
                               <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
                               <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
+                              <td className="py-2 pr-2">
+                                {i.sent_at
+                                  ? <span className="text-ink-soft">{dateFr(i.sent_at)}</span>
+                                  : <span className="text-warning text-xs">Non envoyée</span>}
+                                {i.reminder_count > 0 && i.last_reminder_at && (
+                                  <span className="block text-xs text-ink-soft">
+                                    Relancée le {dateFr(i.last_reminder_at)}
+                                    {i.reminder_count > 1 ? ` (${i.reminder_count} fois)` : ''}
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-2 pr-2 text-ink-soft">{dateFr(i.due_date)}</td>
                               <td className="py-2 pr-2">{INVOICE_STATUS[i.status] ?? i.status}</td>
                               <td className="py-2 pr-2 text-right tabular-nums font-medium">{eur(i.total_ttc)}</td>
@@ -557,6 +614,16 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                                     onClick={() => onSendClick(i)}
                                   >
                                     {sendingId === i.id ? 'Envoi…' : 'Envoyer'}
+                                  </button>
+                                )}
+                                {remindedId === i.id ? (
+                                  <span className="text-xs text-success mr-3">✓ Relancée</span>
+                                ) : (
+                                  <button
+                                    className="text-accent-deep text-xs hover:underline mr-3"
+                                    onClick={() => openReminder(i)}
+                                  >
+                                    Relancer
                                   </button>
                                 )}
                                 {canInvoice && (
@@ -592,7 +659,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                           </div>
                           <div className="flex items-center justify-between gap-2 text-xs text-ink-soft">
                             <span>
-                              Émise {dateFr(i.issue_date)} · Réglée {dateFr(i.paid_at)}
+                              Émise {dateFr(i.issue_date)}{i.sent_at ? ` · Envoyée ${dateFr(i.sent_at)}` : ''} · Réglée {dateFr(i.paid_at)}
                               {i.payment_method ? ` · ${PAYMENT_METHOD_LABELS[i.payment_method] ?? i.payment_method}` : ''}
                             </span>
                             <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noreferrer"
@@ -608,6 +675,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                           <tr className="text-left text-xs uppercase tracking-wider text-ink-soft border-b border-border">
                             <th className="py-2 pr-2">N°</th>
                             <th className="py-2 pr-2">Émise</th>
+                            <th className="py-2 pr-2">Envoyée</th>
                             <th className="py-2 pr-2">Réglée le</th>
                             <th className="py-2 pr-2">Moyen</th>
                             <th className="py-2 pr-2 text-right">TTC</th>
@@ -619,6 +687,7 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                             <tr key={i.id} className="border-b border-border/60">
                               <td className="py-2 pr-2 font-mono text-xs">{i.number ?? '—'}</td>
                               <td className="py-2 pr-2 text-ink-soft">{dateFr(i.issue_date)}</td>
+                              <td className="py-2 pr-2 text-ink-soft">{dateFr(i.sent_at)}</td>
                               <td className="py-2 pr-2 text-ink-soft">{dateFr(i.paid_at)}</td>
                               <td className="py-2 pr-2 text-ink-soft">
                                 {i.payment_method ? (PAYMENT_METHOD_LABELS[i.payment_method] ?? i.payment_method) : '—'}
@@ -688,6 +757,23 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
         </div>
       )}
 
+      {/* Modale de relance d'une facture impayée */}
+      {reminderFor && (
+        <InvoiceReminderModal
+          invoiceNumber={reminderFor.number}
+          sentAt={reminderFor.sent_at}
+          issueDate={reminderFor.issue_date}
+          customerName={detail?.customer.name ?? null}
+          customerEmail={detail?.customer.email ?? null}
+          reminderCount={reminderFor.reminder_count}
+          lastReminderAt={reminderFor.last_reminder_at}
+          busy={reminding}
+          error={reminderError}
+          onClose={() => setReminderFor(null)}
+          onSend={sendReminder}
+        />
+      )}
+
       {/* Modale de saisie d'email avant envoi */}
       {emailModalFor && (
         <SendInvoiceEmailModal
@@ -697,6 +783,23 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
           onSend={(email) => sendInvoice(emailModalFor.id, email)}
           busy={sendingId === emailModalFor.id}
         />
+      )}
+    </div>
+  );
+}
+
+/** Date d'envoi et relances d'une facture en attente (vue mobile). */
+function SentInfo({ inv }: { inv: InvoiceRow }) {
+  return (
+    <div className="text-xs">
+      {inv.sent_at
+        ? <span className="text-ink-soft">Envoyée le {dateFr(inv.sent_at)}</span>
+        : <span className="text-warning">Non envoyée par email</span>}
+      {inv.reminder_count > 0 && inv.last_reminder_at && (
+        <span className="text-ink-soft">
+          {' '}· Relancée le {dateFr(inv.last_reminder_at)}
+          {inv.reminder_count > 1 ? ` (${inv.reminder_count} fois)` : ''}
+        </span>
       )}
     </div>
   );

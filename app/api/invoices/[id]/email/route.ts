@@ -79,6 +79,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     if (!res.ok) sendError = res.error;
   }
 
+  // Date du premier envoi réussi, affichée sur la page Facturation et
+  // reprise dans le texte des relances.
+  if (delivered) {
+    await query(`UPDATE invoices SET sent_at = COALESCE(sent_at, now()) WHERE id = $1`, [invoice.id]);
+  }
+
   await audit({
     organizationId: g.user.organizationId,
     userId: g.user.id,

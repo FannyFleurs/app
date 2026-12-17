@@ -55,8 +55,10 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const invoices = await query<{
     id: string; number: string | null; issue_date: string | null;
     due_date: string | null; total_ttc: string; status: string;
+    sent_at: string | null; last_reminder_at: string | null; reminder_count: number;
   }>(
-    `SELECT id, number, issue_date, due_date, total_ttc::text, status
+    `SELECT id, number, issue_date, due_date, total_ttc::text, status,
+            sent_at, last_reminder_at, reminder_count
        FROM invoices
       WHERE customer_id = $1
         AND organization_id = $2
@@ -71,8 +73,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const settledInvoices = await query<{
     id: string; number: string | null; issue_date: string | null;
     total_ttc: string; paid_at: string | null; payment_method: string | null;
+    sent_at: string | null;
   }>(
-    `SELECT id, number, issue_date, total_ttc::text, paid_at, payment_method
+    `SELECT id, number, issue_date, total_ttc::text, paid_at, payment_method, sent_at
        FROM invoices
       WHERE customer_id = $1
         AND organization_id = $2
@@ -102,6 +105,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       due_date: i.due_date,
       total_ttc: Number(i.total_ttc),
       status: i.status,
+      sent_at: i.sent_at,
+      last_reminder_at: i.last_reminder_at,
+      reminder_count: Number(i.reminder_count ?? 0),
     })),
     settled_invoices: settledInvoices.rows.map((i) => ({
       id: i.id,
@@ -110,6 +116,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       total_ttc: Number(i.total_ttc),
       paid_at: i.paid_at,
       payment_method: i.payment_method,
+      sent_at: i.sent_at,
     })),
   });
 }
