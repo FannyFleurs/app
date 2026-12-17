@@ -159,10 +159,10 @@ export default function InvoicingSettingsForm({ stores, canEdit, lockedStoreId }
             </div>
             <label className="block text-sm max-w-sm">
               <span className="text-ink-soft">Signature</span>
-              <input className="input mt-1" disabled={!canEdit}
-                     value={form.signature}
-                     onChange={(e) => patch('signature', e.target.value)}
-                     placeholder="Fanny Dupont" />
+              <textarea className="input mt-1 h-24" disabled={!canEdit}
+                        value={form.signature}
+                        onChange={(e) => patch('signature', e.target.value)}
+                        placeholder={'Fanny Dupont\nFleuriste'} />
             </label>
           </div>
 

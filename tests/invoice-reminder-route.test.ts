@@ -119,6 +119,20 @@ describe.skipIf(!hasDb)('Relance de facture impayée', () => {
     expect(mail.html).not.toContain(`Cordialement,<br>${orgName}`);
   });
 
+  it('une signature sur plusieurs lignes est rendue avec des retours à la ligne (<br>)', async () => {
+    sendResult = { ok: true };
+    await query(
+      `INSERT INTO settings (organization_id, key, value)
+       VALUES ($1, 'invoice_signature', $2)
+       ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value`,
+      [organizationId, JSON.stringify({ signature: 'Fanny Dupont\nFleuriste' })],
+    );
+    const id = await makeInvoice('sent', '2026-11-03T09:00:00Z');
+    await call(id);
+    const mail = sent.at(-1)!;
+    expect(mail.html).toContain('Cordialement,<br>Fanny Dupont<br>Fleuriste');
+  });
+
   it('email non configuré : erreur explicite et relance non comptée', async () => {
     sendResult = { ok: false, error: 'NOT_CONFIGURED' };
     const id = await makeInvoice('sent', null);

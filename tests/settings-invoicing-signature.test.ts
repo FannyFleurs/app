@@ -85,6 +85,15 @@ describe.skipIf(!hasDb)('Réglages facturation — signature des relances (commu
     expect((await rA.json()).settings.signature).toBe('Fanny Dupont');
   });
 
+  it('accepte plusieurs lignes', async () => {
+    const res = await patchReq({ store_id: storeAId, signature: 'Fanny Dupont\nFleuriste' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).settings.signature).toBe('Fanny Dupont\nFleuriste');
+
+    const r = await GET(new Request(`https://x.test?store_id=${storeBId}`));
+    expect((await r.json()).settings.signature).toBe('Fanny Dupont\nFleuriste');
+  });
+
   it('peut être effacée (repasse à vide), partout', async () => {
     const res = await patchReq({ store_id: storeAId, signature: '' });
     expect(res.status).toBe(200);

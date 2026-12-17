@@ -17,7 +17,7 @@ const schema = z.object({
   bank_iban: z.string().max(60).optional(),
   bank_bic: z.string().max(20).optional(),
   default_payment_terms: z.string().max(40).optional(),
-  signature: z.string().max(160).optional(),
+  signature: z.string().max(400).optional(),
 });
 
 async function assertStoreInOrg(storeId: string, organizationId: string): Promise<boolean> {
