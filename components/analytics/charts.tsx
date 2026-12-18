@@ -59,49 +59,55 @@ export function LineCompare({
     : '';
 
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 'auto' }} role="img">
-        <defs>
-          <linearGradient id={aireId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={OR} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={OR} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {grid.map((g) => {
-          const yy = padT + innerH - g * innerH;
-          return (
-            <g key={g}>
-              <line x1={padL} y1={yy} x2={W - padR} y2={yy} stroke={GRILLE} strokeWidth={1}
-                    strokeDasharray={g === 0 ? undefined : '3 4'} />
-              <text x={padL - 6} y={yy + 3} textAnchor="end" fontSize={10} fill={AXE}>{short(max * g)}</text>
-            </g>
-          );
-        })}
-        {!vide && (
-          <>
-            {n > 1 && <path d={aire} fill={`url(#${aireId})`} />}
-            {/* L'an dernier en pointillés : une référence, pas une mesure. */}
-            {n > 1 && <path d={path(prev)} fill="none" stroke={VERT} strokeWidth={1.75}
-                            strokeDasharray="4 4" strokeLinejoin="round" opacity={0.55} />}
-            {n > 1 && <path d={path(current)} fill="none" stroke={OR} strokeWidth={2.5}
-                            strokeLinejoin="round" strokeLinecap="round" />}
-            {current.map((v, i) => (
-              <circle key={`c${i}`} cx={x(i)} cy={y(v)} r={n > 30 ? 0 : 3} fill={OR} />
-            ))}
-          </>
+    <div>
+      {/* `min-h` : sur une carte mobile étroite, le SVG (ratio 3:1 fixe) rend
+          moins haut que l'état vide qu'il doit pouvoir accueillir (icône +
+          titre + texte sur 2 lignes) — sans ce plancher, l'état vide débordait
+          de ce conteneur et chevauchait la légende juste en dessous. */}
+      <div className="relative min-h-[150px]">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 'auto' }} role="img">
+          <defs>
+            <linearGradient id={aireId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={OR} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={OR} stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          {grid.map((g) => {
+            const yy = padT + innerH - g * innerH;
+            return (
+              <g key={g}>
+                <line x1={padL} y1={yy} x2={W - padR} y2={yy} stroke={GRILLE} strokeWidth={1}
+                      strokeDasharray={g === 0 ? undefined : '3 4'} />
+                <text x={padL - 6} y={yy + 3} textAnchor="end" fontSize={10} fill={AXE}>{short(max * g)}</text>
+              </g>
+            );
+          })}
+          {!vide && (
+            <>
+              {n > 1 && <path d={aire} fill={`url(#${aireId})`} />}
+              {/* L'an dernier en pointillés : une référence, pas une mesure. */}
+              {n > 1 && <path d={path(prev)} fill="none" stroke={VERT} strokeWidth={1.75}
+                              strokeDasharray="4 4" strokeLinejoin="round" opacity={0.55} />}
+              {n > 1 && <path d={path(current)} fill="none" stroke={OR} strokeWidth={2.5}
+                              strokeLinejoin="round" strokeLinecap="round" />}
+              {current.map((v, i) => (
+                <circle key={`c${i}`} cx={x(i)} cy={y(v)} r={n > 30 ? 0 : 3} fill={OR} />
+              ))}
+            </>
+          )}
+          {labels.map((l, i) =>
+            i % labelStep === 0 ? (
+              <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill={AXE}>{l}</text>
+            ) : null,
+          )}
+        </svg>
+        {vide && (
+          <div className="absolute inset-0 grid place-items-center">
+            <EtatVide icone="graph" titre="Aucune donnée"
+                      texte="Aucune vente enregistrée pour cette période." />
+          </div>
         )}
-        {labels.map((l, i) =>
-          i % labelStep === 0 ? (
-            <text key={i} x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill={AXE}>{l}</text>
-          ) : null,
-        )}
-      </svg>
-      {vide && (
-        <div className="absolute inset-0 grid place-items-center">
-          <EtatVide icone="graph" titre="Aucune donnée"
-                    texte="Aucune vente enregistrée pour cette période." />
-        </div>
-      )}
+      </div>
       <Legend items={[{ color: OR, label: currentLabel }, { color: VERT, label: prevLabel }]} />
     </div>
   );
@@ -134,46 +140,50 @@ export function Bars({
   const grid = [0, 0.25, 0.5, 0.75, 1];
 
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 'auto' }} role="img">
-        {grid.map((g) => {
-          const yy = padT + innerH - g * innerH;
-          return (
-            <g key={g}>
-              <line x1={padL} y1={yy} x2={W - padR} y2={yy} stroke={GRILLE} strokeWidth={1}
-                    strokeDasharray={g === 0 ? undefined : '3 4'} />
-              <text x={padL - 6} y={yy + 3} textAnchor="end" fontSize={10} fill={AXE}>{short(max * g)}</text>
-            </g>
-          );
-        })}
-        {!vide && values.map((v, i) => {
-          const cx = padL + slot * i + slot / 2;
-          const h = (v / max) * innerH;
-          const pv = prev?.[i] ?? 0;
-          const ph = (pv / max) * innerH;
-          return (
-            <g key={i}>
-              {hasPrev && (
-                <rect x={cx - barW - 1} y={padT + innerH - ph} width={barW} height={Math.max(0, ph)}
-                      rx={3} fill={OR} opacity={0.55} />
-              )}
-              <rect x={hasPrev ? cx + 1 : cx - barW / 2} y={padT + innerH - h} width={barW}
-                    height={Math.max(0, h)} rx={3} fill={VERT} />
-            </g>
-          );
-        })}
-        {labels.map((l, i) =>
-          i % labelStep === 0 ? (
-            <text key={i} x={padL + slot * i + slot / 2} y={H - 8} textAnchor="middle" fontSize={10} fill={AXE}>{l}</text>
-          ) : null,
+    <div>
+      {/* Même plancher de hauteur que LineCompare, et pour la même raison :
+          voir son commentaire. */}
+      <div className="relative min-h-[150px]">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 'auto' }} role="img">
+          {grid.map((g) => {
+            const yy = padT + innerH - g * innerH;
+            return (
+              <g key={g}>
+                <line x1={padL} y1={yy} x2={W - padR} y2={yy} stroke={GRILLE} strokeWidth={1}
+                      strokeDasharray={g === 0 ? undefined : '3 4'} />
+                <text x={padL - 6} y={yy + 3} textAnchor="end" fontSize={10} fill={AXE}>{short(max * g)}</text>
+              </g>
+            );
+          })}
+          {!vide && values.map((v, i) => {
+            const cx = padL + slot * i + slot / 2;
+            const h = (v / max) * innerH;
+            const pv = prev?.[i] ?? 0;
+            const ph = (pv / max) * innerH;
+            return (
+              <g key={i}>
+                {hasPrev && (
+                  <rect x={cx - barW - 1} y={padT + innerH - ph} width={barW} height={Math.max(0, ph)}
+                        rx={3} fill={OR} opacity={0.55} />
+                )}
+                <rect x={hasPrev ? cx + 1 : cx - barW / 2} y={padT + innerH - h} width={barW}
+                      height={Math.max(0, h)} rx={3} fill={VERT} />
+              </g>
+            );
+          })}
+          {labels.map((l, i) =>
+            i % labelStep === 0 ? (
+              <text key={i} x={padL + slot * i + slot / 2} y={H - 8} textAnchor="middle" fontSize={10} fill={AXE}>{l}</text>
+            ) : null,
+          )}
+        </svg>
+        {vide && (
+          <div className="absolute inset-0 grid place-items-center">
+            <EtatVide icone="graph" titre="Aucune donnée"
+                      texte="Aucune vente enregistrée pour cette période." />
+          </div>
         )}
-      </svg>
-      {vide && (
-        <div className="absolute inset-0 grid place-items-center">
-          <EtatVide icone="graph" titre="Aucune donnée"
-                    texte="Aucune vente enregistrée pour cette période." />
-        </div>
-      )}
+      </div>
       {currentLabel && (
         <Legend
           items={[

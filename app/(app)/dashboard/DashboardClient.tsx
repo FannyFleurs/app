@@ -354,13 +354,22 @@ function Kpi({ icone, tone, label, value, delta, vsLabel, unavailable }: {
   delta: Delta; vsLabel: string; unavailable?: boolean;
 }) {
   return (
-    <div className="card p-4 flex items-start gap-3">
+    // Empilée (icône au-dessus) sous `sm` : à 2 colonnes sur téléphone, la
+    // valeur — l'info principale de la tuile — n'avait que ~80px de large à
+    // côté de l'icône et se tronquait ("1 75...", "250,..."). Dès `sm`
+    // (3 colonnes, cartes plus larges), on retrouve exactement la mise en
+    // page d'origine, icône à gauche.
+    <div className="card p-4 flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3">
       <span className={`h-11 w-11 shrink-0 rounded-full grid place-items-center ${KPI_TONE[tone]}`}>
         <Icon name={icone} size={20} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-xs text-ink-soft truncate">{label}</div>
-        <div className="text-xl font-semibold tracking-tight tabular-nums truncate" title={value}>{value}</div>
+        {/* `sm:truncate` restaure EXACTEMENT le rendu tronqué d'origine dès
+            `sm` (desktop/tablette inchangés) ; en dessous, le libellé et la
+            valeur peuvent passer sur plusieurs lignes plutôt que d'être
+            coupés. */}
+        <div className="text-xs text-ink-soft leading-snug sm:truncate">{label}</div>
+        <div className="text-xl font-semibold tracking-tight tabular-nums sm:truncate" title={value}>{value}</div>
         <div className="mt-0.5 text-[11px] flex items-center gap-1 truncate">
           {unavailable ? (
             <span className="text-ink-soft">Non disponible</span>
@@ -404,10 +413,27 @@ function TvaCard({ rows, total }: { rows: DashboardData['tva']; total: number })
         {rows.length === 0 ? (
           <div className="py-8"><EtatVide icone="doc" titre="Aucune donnée" texte="Aucune vente à déclarer pour cette période." /></div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="text-ink-soft text-xs uppercase tracking-wider"><tr><th className="text-left py-1.5">Taux</th><th className="text-right py-1.5">Base H.T.</th><th className="text-right py-1.5">TVA</th><th className="text-right py-1.5">TTC</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.rate} className="border-t border-border"><td className="py-2 tabular-nums">{r.rate} %</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(r.base_ht)}</td><td className="py-2 text-right tabular-nums whitespace-nowrap font-medium">{formatEUR(r.tva)}</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(r.ttc)}</td></tr>)}</tbody>
-          </table>
+          <>
+            {/* Mobile : une ligne par taux, HT/TVA en complément sous le TTC —
+                4 colonnes chiffrées étaient illisibles à largeur de téléphone. */}
+            <div className="md:hidden divide-y divide-border">
+              {rows.map((r) => (
+                <div key={r.rate} className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="font-medium tabular-nums">{r.rate} %</span>
+                  <div className="text-right">
+                    <div className="font-semibold tabular-nums">{formatEUR(r.ttc)}</div>
+                    <div className="text-xs text-ink-soft tabular-nums">
+                      HT {formatEUR(r.base_ht)} · TVA {formatEUR(r.tva)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <table className="hidden md:table w-full text-sm">
+              <thead className="text-ink-soft text-xs uppercase tracking-wider"><tr><th className="text-left py-1.5">Taux</th><th className="text-right py-1.5">Base H.T.</th><th className="text-right py-1.5">TVA</th><th className="text-right py-1.5">TTC</th></tr></thead>
+              <tbody>{rows.map((r) => <tr key={r.rate} className="border-t border-border"><td className="py-2 tabular-nums">{r.rate} %</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(r.base_ht)}</td><td className="py-2 text-right tabular-nums whitespace-nowrap font-medium">{formatEUR(r.tva)}</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(r.ttc)}</td></tr>)}</tbody>
+            </table>
+          </>
         )}
       </div>
     </section>
@@ -460,26 +486,43 @@ function TopProducts({ rows, ht }: { rows: ProductRow[]; ht: boolean }) {
     return <div className="py-8"><EtatVide icone="tag" titre="Aucun produit vendu" texte="Les produits les plus vendus s'afficheront ici." /></div>;
   }
   return (
-    <table className="w-full text-sm">
-      <thead className="text-ink-soft text-xs uppercase tracking-wider">
-        <tr>
-          <th className="text-left py-1.5 w-6">#</th>
-          <th className="text-left py-1.5">Produit</th>
-          <th className="text-right py-1.5">Qté</th>
-          <th className="text-right py-1.5">CA {ht ? 'HT' : 'TTC'}</th>
-        </tr>
-      </thead>
-      <tbody>
+    <>
+      {/* Mobile : rang + nom + CA/quantité en complément, une ligne par
+          produit — la table à 4 colonnes tronquait le nom du produit à
+          largeur de téléphone. */}
+      <div className="md:hidden divide-y divide-border">
         {rows.map((p, i) => (
-          <tr key={p.label} className="border-t border-border">
-            <td className="py-2 text-ink-soft tabular-nums">{i + 1}</td>
-            <td className="py-2 pr-2 truncate max-w-[160px]">{p.label}</td>
-            <td className="py-2 text-right tabular-nums">{p.qty}</td>
-            <td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</td>
-          </tr>
+          <div key={p.label} className="flex items-center gap-3 py-2.5">
+            <span className="w-5 shrink-0 text-ink-soft tabular-nums">{i + 1}</span>
+            <span className="flex-1 min-w-0 truncate">{p.label}</span>
+            <div className="text-right shrink-0">
+              <div className="font-semibold tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</div>
+              <div className="text-xs text-ink-soft tabular-nums">Qté {p.qty}</div>
+            </div>
+          </div>
         ))}
-      </tbody>
-    </table>
+      </div>
+      <table className="hidden md:table w-full text-sm">
+        <thead className="text-ink-soft text-xs uppercase tracking-wider">
+          <tr>
+            <th className="text-left py-1.5 w-6">#</th>
+            <th className="text-left py-1.5">Produit</th>
+            <th className="text-right py-1.5">Qté</th>
+            <th className="text-right py-1.5">CA {ht ? 'HT' : 'TTC'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p, i) => (
+            <tr key={p.label} className="border-t border-border">
+              <td className="py-2 text-ink-soft tabular-nums">{i + 1}</td>
+              <td className="py-2 pr-2 truncate max-w-[160px]">{p.label}</td>
+              <td className="py-2 text-right tabular-nums">{p.qty}</td>
+              <td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
@@ -497,9 +540,22 @@ function ProductTable({ title, all, ht }: { title: string; all: ProductRow[]; ht
 
 function ProductRows({ rows, ht }: { rows: ProductRow[]; ht: boolean }) {
   return (
-    <table className="w-full text-sm">
-      <thead className="text-ink-soft text-xs uppercase tracking-wider"><tr><th className="text-left py-1.5">Produit</th><th className="text-right py-1.5">CA {ht ? 'HT' : 'TTC'}</th><th className="text-right py-1.5">Quantité</th></tr></thead>
-      <tbody>{rows.map((p) => <tr key={p.label} className="border-t border-border"><td className="py-2 pr-2 truncate max-w-[220px]">{p.label}</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</td><td className="py-2 text-right tabular-nums">{p.qty}</td></tr>)}</tbody>
-    </table>
+    <>
+      <div className="md:hidden divide-y divide-border">
+        {rows.map((p) => (
+          <div key={p.label} className="flex items-center gap-3 py-2.5">
+            <span className="flex-1 min-w-0 truncate">{p.label}</span>
+            <div className="text-right shrink-0">
+              <div className="font-semibold tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</div>
+              <div className="text-xs text-ink-soft tabular-nums">Qté {p.qty}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <table className="hidden md:table w-full text-sm">
+        <thead className="text-ink-soft text-xs uppercase tracking-wider"><tr><th className="text-left py-1.5">Produit</th><th className="text-right py-1.5">CA {ht ? 'HT' : 'TTC'}</th><th className="text-right py-1.5">Quantité</th></tr></thead>
+        <tbody>{rows.map((p) => <tr key={p.label} className="border-t border-border"><td className="py-2 pr-2 truncate max-w-[220px]">{p.label}</td><td className="py-2 text-right tabular-nums whitespace-nowrap">{formatEUR(ht ? p.ca_ht : p.ca_ttc)}</td><td className="py-2 text-right tabular-nums">{p.qty}</td></tr>)}</tbody>
+      </table>
+    </>
   );
 }
