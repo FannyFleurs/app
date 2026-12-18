@@ -121,7 +121,14 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
       <div className="card p-4 flex flex-wrap items-end gap-3">
         <div>
           <label className="block text-xs font-medium text-ink-soft mb-1">Jour</label>
-          <div className="flex items-center gap-1.5">
+          {/* `max-sm:flex-wrap` : sous `sm` (téléphone), les 4 contrôles (‹,
+              date, ›, Aujourd'hui) ne tenaient pas sur une ligne — le
+              dernier bouton débordait hors écran, inatteignable. Limité à
+              `max-sm` : au-delà, le rendu desktop/tablette reste identique
+              à l'original (une simple classe `flex-wrap` non bornée changeait
+              aussi, de façon inattendue, le calcul de largeur de ce bloc par
+              le flex parent — vérifié visuellement en direct). */}
+          <div className="flex max-sm:flex-wrap items-center gap-1.5">
             <button onClick={() => setDate((d) => shiftDay(d, -1))}
               className="h-10 w-10 rounded-xl border border-border bg-white hover:bg-gray-50 text-lg leading-none"
               aria-label="Jour précédent">‹</button>
@@ -164,56 +171,94 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
       </div>
 
       {/* Liste des ventes */}
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
-            <tr>
-              <th className="text-left px-4 py-3 font-semibold">Ticket</th>
-              <th className="text-left px-4 py-3 font-semibold">Vente</th>
-              <th className="text-left px-4 py-3 font-semibold">Vendeur</th>
-              <th className="text-right px-4 py-3 font-semibold">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-ink-soft">Chargement…</td></tr>
-            ) : filtered.length === 0 ? (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-ink-soft">
-                {search ? 'Aucune vente ne correspond à la recherche.' : 'Aucune vente enregistrée pour cette journée.'}
-              </td></tr>
-            ) : filtered.map((s) => {
+      {loading ? (
+        <div className="card px-4 py-8 text-center text-sm text-ink-soft">Chargement…</div>
+      ) : filtered.length === 0 ? (
+        <div className="card px-4 py-8 text-center text-sm text-ink-soft">
+          {search ? 'Aucune vente ne correspond à la recherche.' : 'Aucune vente enregistrée pour cette journée.'}
+        </div>
+      ) : (
+        <>
+          {/* Mobile : une carte par vente — la table à 4 colonnes (ticket,
+              vente, vendeur, total) tronquait à largeur de téléphone. */}
+          <div className="md:hidden card divide-y divide-border overflow-hidden">
+            {filtered.map((s) => {
               const cancelled = s.status === 'cancelled_by_credit_note';
               const refunded = Number(s.refunded_total);
               return (
-                <tr key={s.id}
-                    onClick={() => void openSale(s)}
-                    className="border-t border-border cursor-pointer hover:bg-gray-50">
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono">{s.receipt_number}</span>
+                <div key={s.id} onClick={() => void openSale(s)}
+                     className="px-4 py-3 cursor-pointer active:bg-gray-50">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-sm truncate">{s.receipt_number}</span>
                       {cancelled && <Badge tone="danger">Annulée</Badge>}
                       {!cancelled && refunded > 0 && <Badge tone="warning">Retour −{formatEUR(refunded)}</Badge>}
                     </div>
-                    <div className="text-[11px] text-ink-soft mt-0.5 tabular-nums">
-                      {new Date(s.validated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                    </div>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span>{s.customer ?? '—'}</span>
+                    <span className={`shrink-0 tabular-nums font-semibold ${cancelled ? 'line-through text-ink-soft' : ''}`}>
+                      {formatEUR(Number(s.total_ttc))}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 text-xs text-ink-soft">
+                      <span className="truncate">{s.customer ?? '—'}</span>
                       {s.account_created_at_sale && <Badge tone="soft">Nouveau</Badge>}
                     </div>
-                  </td>
-                  <td className="px-4 py-2.5 text-ink-soft">{s.cashier}</td>
-                  <td className={`px-4 py-2.5 text-right tabular-nums font-semibold ${cancelled ? 'line-through text-ink-soft' : ''}`}>
-                    {formatEUR(Number(s.total_ttc))}
-                  </td>
-                </tr>
+                    <span className="shrink-0 text-xs text-ink-soft tabular-nums">
+                      {new Date(s.validated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-xs text-ink-soft truncate">{s.cashier}</div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-      </div>
+          </div>
+
+          <div className="hidden md:block card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
+                <tr>
+                  <th className="text-left px-4 py-3 font-semibold">Ticket</th>
+                  <th className="text-left px-4 py-3 font-semibold">Vente</th>
+                  <th className="text-left px-4 py-3 font-semibold">Vendeur</th>
+                  <th className="text-right px-4 py-3 font-semibold">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((s) => {
+                  const cancelled = s.status === 'cancelled_by_credit_note';
+                  const refunded = Number(s.refunded_total);
+                  return (
+                    <tr key={s.id}
+                        onClick={() => void openSale(s)}
+                        className="border-t border-border cursor-pointer hover:bg-gray-50">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono">{s.receipt_number}</span>
+                          {cancelled && <Badge tone="danger">Annulée</Badge>}
+                          {!cancelled && refunded > 0 && <Badge tone="warning">Retour −{formatEUR(refunded)}</Badge>}
+                        </div>
+                        <div className="text-[11px] text-ink-soft mt-0.5 tabular-nums">
+                          {new Date(s.validated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span>{s.customer ?? '—'}</span>
+                          {s.account_created_at_sale && <Badge tone="soft">Nouveau</Badge>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-ink-soft">{s.cashier}</td>
+                      <td className={`px-4 py-2.5 text-right tabular-nums font-semibold ${cancelled ? 'line-through text-ink-soft' : ''}`}>
+                        {formatEUR(Number(s.total_ttc))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {openId && (
         <SaleDetailModal
