@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import { readSessionFromCookie } from '@/lib/auth/session';
 import { userCan } from '@/lib/auth/permissions';
 import { query } from '@/lib/db/client';
@@ -7,6 +8,11 @@ export const dynamic = 'force-dynamic';
 
 export default async function CustomersPage() {
   const user = (await readSessionFromCookie())!;
+  // Cette page est accessible depuis la caisse ET le back-office (pas de
+  // garde x-webpos-bo comme Ventes/Facturation) : seule la présentation
+  // mobile des tableaux change en back-office, jamais le contenu ni le
+  // comportement — voir CustomersList.tsx.
+  const backOffice = headers().get('x-webpos-bo') === '1';
   if (!(await userCan(user, 'customers.read'))) {
     return <div className="p-8">Accès refusé.</div>;
   }
@@ -66,6 +72,7 @@ export default async function CustomersPage() {
       total={total}
       stores={stores.rows}
       canWrite={(await userCan(user, 'customers.write'))}
+      backOffice={backOffice}
     />
   );
 }

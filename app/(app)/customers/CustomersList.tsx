@@ -127,13 +127,18 @@ function Icon({ name, size = 16, className }: { name: IconName; size?: number; c
   );
 }
 
-export default function CustomersList({ customers: initialCustomers, total, stores, canWrite }: {
+export default function CustomersList({ customers: initialCustomers, total, stores, canWrite, backOffice = false }: {
   customers: Customer[]; total: number;
   /** Boutiques actives de l'organisation, triées par nom — sert uniquement
    *  à attribuer une couleur stable aux puces boutique(s) de la fiche
    *  client (voir lib/ui/store-colors.ts). */
   stores: { id: string; name: string }[];
   canWrite: boolean;
+  /** Cette page est accessible depuis la caisse ET le back-office (pas de
+   *  garde `x-webpos-bo`, contrairement à Ventes/Facturation) : les tableaux
+   *  ci-dessous ne passent en liste de cartes sur mobile qu'en back-office,
+   *  jamais côté caisse (voir CLAUDE.md — isolation stricte APP/BO). */
+  backOffice?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -392,6 +397,7 @@ export default function CustomersList({ customers: initialCustomers, total, stor
               detail={detail}
               allStores={stores}
               canWrite={canWrite}
+              backOffice={backOffice}
               onEdit={() => setEditing(detail.customer as unknown as CustomerLike)}
               onReload={() => void selectCustomer(detail.customer.id)}
               onBack={() => { setSelectedId(null); setDetail(null); }}
@@ -435,12 +441,13 @@ export default function CustomersList({ customers: initialCustomers, total, stor
   );
 }
 
-function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, onEdit, onReload, onBack, onArchived }: {
+function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, backOffice, onEdit, onReload, onBack, onArchived }: {
   tab: Tab; onTabChange: (t: Tab) => void;
   detail: CustomerDetail;
   /** Boutiques de l'organisation (triées par nom) — pour la couleur des puces. */
   allStores: { id: string; name: string }[];
   canWrite: boolean;
+  backOffice: boolean;
   onEdit: () => void; onReload: () => void; onBack: () => void; onArchived: () => void;
 }) {
   const c = detail.customer;
@@ -661,6 +668,7 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
               sales={detail.sales}
               link
               limit={5}
+              backOffice={backOffice}
               header={
                 <div className="flex items-center justify-between px-4 py-3 border-b border-border">
                   <h3 className="font-semibold flex items-center gap-2">
@@ -753,13 +761,13 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
         </div>
       )}
 
-      {tab === 'tickets' && <TicketsTable sales={detail.sales} link />}
-      {tab === 'achats'  && <PurchasedItemsTable customerId={c.id} />}
-      {tab === 'avoirs'  && <CreditNotesTable customerId={c.id} />}
+      {tab === 'tickets' && <TicketsTable sales={detail.sales} link backOffice={backOffice} />}
+      {tab === 'achats'  && <PurchasedItemsTable customerId={c.id} backOffice={backOffice} />}
+      {tab === 'avoirs'  && <CreditNotesTable customerId={c.id} backOffice={backOffice} />}
 
       {tab === 'fidelite' && (
         <div className="space-y-3">
-          <LoyaltyPanel customerId={c.id} onChanged={onReload} />
+          <LoyaltyPanel customerId={c.id} onChanged={onReload} backOffice={backOffice} />
           <WalletActions
             customerId={c.id}
             customerEmail={c.email}
@@ -779,7 +787,7 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
   );
 }
 
-function PurchasedItemsTable({ customerId }: { customerId: string }) {
+function PurchasedItemsTable({ customerId, backOffice }: { customerId: string; backOffice: boolean }) {
   const [items, setItems] = useState<Array<{
     product_id: string | null; label: string;
     total_quantity: string; total_ttc: string;
@@ -801,7 +809,27 @@ function PurchasedItemsTable({ customerId }: { customerId: string }) {
   }
   return (
     <div className="card overflow-hidden">
-      <table className="w-full text-sm">
+      {/* Liste de cartes sur mobile, BACK-OFFICE UNIQUEMENT (jamais côté
+          caisse, où cette page est aussi accessible sans aucun garde
+          x-webpos-bo) : la table à 5 colonnes tronquait à largeur de
+          téléphone. */}
+      {backOffice && (
+        <div className="md:hidden divide-y divide-border">
+          {items.map((it, i) => (
+            <div key={`${it.product_id ?? 'free'}-${i}`} className="px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium truncate">{it.label}</span>
+                <span className="shrink-0 font-semibold tabular-nums">{formatEUR(Number(it.total_ttc))}</span>
+              </div>
+              <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-ink-soft">
+                <span>{Number(it.total_quantity).toFixed(0)} unité{Number(it.total_quantity) > 1 ? 's' : ''} · {it.receipt_count} ticket{Number(it.receipt_count) > 1 ? 's' : ''}</span>
+                <span className="shrink-0">{new Date(it.last_purchase_at).toLocaleDateString('fr-FR')}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <table className={`w-full text-sm${backOffice ? ' hidden md:table' : ''}`}>
         <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
           <tr>
             <th className="text-left px-4 py-3 font-semibold">Article</th>
@@ -852,7 +880,7 @@ const CREDIT_STATUS: Record<string, { label: string; tone: 'success' | 'soft' | 
  * ses ventes, comme ceux créés directement à son nom. La colonne « Reste »
  * dit ce qu'il peut encore dépenser ; le numéro ouvre le PDF de l'avoir.
  */
-function CreditNotesTable({ customerId }: { customerId: string }) {
+function CreditNotesTable({ customerId, backOffice }: { customerId: string; backOffice: boolean }) {
   const [rows, setRows] = useState<CreditNote[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -870,7 +898,34 @@ function CreditNotesTable({ customerId }: { customerId: string }) {
   }
   return (
     <div className="card overflow-hidden">
-      <div className="overflow-x-auto">
+      {/* Liste de cartes sur mobile, BACK-OFFICE UNIQUEMENT — voir le même
+          commentaire dans PurchasedItemsTable. */}
+      {backOffice && (
+        <div className="md:hidden divide-y divide-border">
+          {rows.map((cn) => {
+            const st = CREDIT_STATUS[cn.status] ?? { label: cn.status, tone: 'neutral' as const };
+            return (
+              <div key={cn.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <a href={`/api/credit-notes/${cn.id}/pdf`} target="_blank" rel="noreferrer"
+                     className="font-medium text-accent-deep hover:underline truncate">
+                    {cn.number}
+                  </a>
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                </div>
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-ink-soft">
+                  <span>{cn.receipt_number ? `Ticket ${cn.receipt_number}` : 'Sans ticket d\u2019origine'} · {new Date(cn.created_at).toLocaleDateString('fr-FR')}</span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-sm">
+                  <span className="text-ink-soft">Montant {formatEUR(cn.amount)}</span>
+                  <span className="font-semibold tabular-nums">Reste {formatEUR(cn.remaining)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className={`overflow-x-auto${backOffice ? ' hidden md:block' : ''}`}>
         <table className="w-full text-sm min-w-[40rem]">
           <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
             <tr>
@@ -910,12 +965,13 @@ function CreditNotesTable({ customerId }: { customerId: string }) {
   );
 }
 
-function TicketsTable({ sales, link, limit, header }: {
+function TicketsTable({ sales, link, limit, header, backOffice }: {
   sales: CustomerDetail['sales']; link?: boolean;
   /** Limite le nombre de lignes affichées (aperçu Dashboard) — sans, toutes. */
   limit?: number;
   /** En-tête optionnel (ex. compteur + bouton « Voir tout » sur le Dashboard). */
   header?: React.ReactNode;
+  backOffice: boolean;
 }) {
   if (sales.length === 0) {
     return <div className="card p-8 text-center text-ink-soft text-sm">Aucun achat enregistré.</div>;
@@ -924,7 +980,26 @@ function TicketsTable({ sales, link, limit, header }: {
   return (
     <div className="card overflow-hidden">
       {header}
-      <table className="w-full text-sm">
+      {/* Liste de cartes sur mobile, BACK-OFFICE UNIQUEMENT — voir le même
+          commentaire dans PurchasedItemsTable. */}
+      {backOffice && (
+        <div className="md:hidden divide-y divide-border">
+          {rows.map((s) => (
+            <div key={s.id} className="px-4 py-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                {link
+                  ? <Link href={`/ma-journee?date=${s.validated_at.slice(0, 10)}&sale=${s.id}`} className="font-mono text-xs text-accent-deep hover:underline truncate block">{s.receipt_number}</Link>
+                  : <span className="font-mono text-xs truncate block">{s.receipt_number}</span>}
+                <div className="mt-0.5 text-xs text-ink-soft">
+                  {new Date(s.validated_at).toLocaleString('fr-FR')}
+                </div>
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums">{formatEUR(Number(s.total_ttc))}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <table className={`w-full text-sm${backOffice ? ' hidden md:table' : ''}`}>
         <thead className="text-ink-soft text-[10px] uppercase tracking-widest border-b border-border">
           <tr>
             <th className="text-left px-4 py-3 font-semibold">Ticket</th>

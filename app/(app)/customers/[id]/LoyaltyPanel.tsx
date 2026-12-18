@@ -21,11 +21,15 @@ type GiftCard = {
  * Le solde fidélité est exprimé en euros (1 « point » applicatif = 1 €).
  */
 export default function LoyaltyPanel({
-  customerId, onChanged,
+  customerId, onChanged, backOffice = false,
 }: {
   customerId: string;
   /** Appelé après une modification (pour rafraîchir la vue parente). */
   onChanged?: () => void;
+  /** Utilisé aussi bien en caisse qu'au back-office (pas de garde
+   *  x-webpos-bo sur /customers) : la liste de cartes mobile ci-dessous
+   *  n'apparaît qu'en back-office. */
+  backOffice?: boolean;
 }) {
   const [balance, setBalance] = useState<number | null>(null);
   const [giftCards, setGiftCards] = useState<GiftCard[]>([]);
@@ -213,28 +217,51 @@ export default function LoyaltyPanel({
         {giftCards.length === 0 ? (
           <p className="text-sm text-ink-soft">Aucune carte cadeau ni bon d'achat rattaché.</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="text-ink-soft text-xs uppercase">
-              <tr>
-                <th className="text-left py-2">Type</th>
-                <th className="text-left py-2">Code</th>
-                <th className="text-right py-2">Solde</th>
-                <th className="text-left py-2 pl-4">Validité</th>
-              </tr>
-            </thead>
-            <tbody>
-              {giftCards.map((gc) => (
-                <tr key={gc.id} className="border-t border-border">
-                  <td className="py-2">{gc.kind === 'voucher' ? "Bon d'achat" : 'Carte cadeau'}</td>
-                  <td className="py-2 font-mono text-xs">{gc.code}</td>
-                  <td className="py-2 text-right tabular-nums">{formatEUR(Number(gc.balance))}</td>
-                  <td className="py-2 pl-4 text-ink-soft text-xs">
-                    {gc.expires_at ? new Date(gc.expires_at).toLocaleDateString('fr-FR') : '—'}
-                  </td>
+          <>
+            {/* Liste de cartes sur mobile, BACK-OFFICE UNIQUEMENT — jamais
+                côté caisse (cette page est accessible sans garde
+                x-webpos-bo). */}
+            {backOffice && (
+              <div className="md:hidden divide-y divide-border">
+                {giftCards.map((gc) => (
+                  <div key={gc.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm">{gc.kind === 'voucher' ? "Bon d'achat" : 'Carte cadeau'}</div>
+                      <div className="font-mono text-xs text-ink-soft truncate">{gc.code}</div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="font-semibold tabular-nums">{formatEUR(Number(gc.balance))}</div>
+                      <div className="text-xs text-ink-soft">
+                        {gc.expires_at ? new Date(gc.expires_at).toLocaleDateString('fr-FR') : '—'}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <table className={`w-full text-sm${backOffice ? ' hidden md:table' : ''}`}>
+              <thead className="text-ink-soft text-xs uppercase">
+                <tr>
+                  <th className="text-left py-2">Type</th>
+                  <th className="text-left py-2">Code</th>
+                  <th className="text-right py-2">Solde</th>
+                  <th className="text-left py-2 pl-4">Validité</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {giftCards.map((gc) => (
+                  <tr key={gc.id} className="border-t border-border">
+                    <td className="py-2">{gc.kind === 'voucher' ? "Bon d'achat" : 'Carte cadeau'}</td>
+                    <td className="py-2 font-mono text-xs">{gc.code}</td>
+                    <td className="py-2 text-right tabular-nums">{formatEUR(Number(gc.balance))}</td>
+                    <td className="py-2 pl-4 text-ink-soft text-xs">
+                      {gc.expires_at ? new Date(gc.expires_at).toLocaleDateString('fr-FR') : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </div>
     </div>
