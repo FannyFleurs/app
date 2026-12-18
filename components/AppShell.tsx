@@ -5,6 +5,9 @@ import { useRouter, usePathname } from 'next/navigation';
 import TopBar from './TopBar';
 import LeftRail from './LeftRail';
 import AllPagesOverlay from './AllPagesOverlay';
+import BoMobileHeader from './bo-mobile/BoMobileHeader';
+import BoMobileBottomNav from './bo-mobile/BoMobileBottomNav';
+import { BoMobileHeaderProvider } from './bo-mobile/BoMobileHeaderContext';
 import WakeLockKeeper from './WakeLockKeeper';
 import PaidOrderNotifier from './PaidOrderNotifier';
 import SupportNotifier from './SupportNotifier';
@@ -243,7 +246,7 @@ export default function AppShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
+  const shell = (
     <div
       className={`app-shell-root h-app overflow-hidden flex flex-col bg-bg pt-safe pl-safe pr-safe pb-safe ${uiScale !== UI_SCALE_DEFAULT ? 'ui-scaled' : ''}`}
       style={uiScale !== UI_SCALE_DEFAULT ? ({ ['--ui-scale' as string]: String(uiScale) } as React.CSSProperties) : undefined}
@@ -268,26 +271,30 @@ export default function AppShell({
         )}
 
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-          {/* TopBar : mobile uniquement en back-office (le rail vertical prend
-              le relais dès md) ; à TOUTES les tailles côté caisse (barre
-              horizontale, y compris desktop — c'est elle qui remplace le rail
-              vertical dans cette vue). */}
-          <div className={backOffice ? 'md:hidden' : ''}>
+          {/* En-tête mobile : TopBar côté caisse (à TOUTES les tailles, y
+              compris desktop — c'est elle qui remplace le rail vertical dans
+              cette vue) ; en back-office, le rail vertical prend le relais
+              dès md, et c'est `BoMobileHeader` (dédié BO, voir
+              components/bo-mobile/) qui occupe ce slot en mobile — jamais
+              TopBar, pour ne rien changer au composant partagé avec la
+              caisse. */}
+          {backOffice ? (
+            <div className="md:hidden">
+              <BoMobileHeader />
+            </div>
+          ) : (
             <TopBar
               user={{ fullName: user.fullName, role: user.role, color: user.color }}
               hiddenPaths={hiddenPaths}
               headerTabs={headerTabs}
-              // Pas de pastille abonnement côté caisse (comme l'ancien rail
-              // vertical) : à TOUTE taille d'écran maintenant que la TopBar
-              // s'affiche aussi en desktop hors BO, pas seulement sur mobile.
-              subscription={backOffice ? subscription : null}
+              subscription={null}
               caReveal={caReveal}
               permissions={permSet}
               onOpenMenu={() => setMenuOpen(true)}
               onLogout={() => void logout()}
-              backOffice={backOffice}
+              backOffice={false}
             />
-          </div>
+          )}
 
           {/* Le cadre blanc (marge + coins arrondis + bordure) est posé ICI,
               une seule fois, et non page par page — mais UNIQUEMENT en
@@ -295,16 +302,27 @@ export default function AppShell({
               marge/cadre) ; la seule séparation avec la TopBar vient de sa
               propre bordure basse (déjà posée dans TopBar).
               Le défilement appartient au cadre : les pages à mise en page fixe
-              (caisse, liste-détail) le remplissent avec leur propre h-full. */}
+              (caisse, liste-détail) le remplissent avec leur propre h-full.
+              `pb-16` (BO mobile uniquement) laisse la place à la barre de
+              navigation basse fixe, posée hors de ce conteneur défilant. */}
           <main className={`flex-1 min-h-0 overflow-hidden bg-bg relative ${backOffice ? 'md:p-3' : ''}`}>
             <div className={`h-full overflow-y-auto overflow-x-hidden bg-surface ${
-              backOffice ? 'md:rounded-2xl md:border md:border-border' : ''
+              backOffice ? 'pb-16 md:pb-0 md:rounded-2xl md:border md:border-border' : ''
             }`}>
               {children}
             </div>
           </main>
         </div>
       </div>
+
+      {backOffice && (
+        <BoMobileBottomNav
+          hiddenPaths={hiddenPaths}
+          permissions={permSet}
+          moreOpen={menuOpen}
+          onOpenMore={() => setMenuOpen(true)}
+        />
+      )}
 
       {menuOpen && (
         <AllPagesOverlay
@@ -328,4 +346,8 @@ export default function AppShell({
       <SupportNotifier />
     </div>
   );
+
+  // Le contexte d'en-tête mobile BO n'a de sens qu'en back-office — inutile
+  // (et un wrapper en moins) côté caisse.
+  return backOffice ? <BoMobileHeaderProvider>{shell}</BoMobileHeaderProvider> : shell;
 }
