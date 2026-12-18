@@ -172,4 +172,23 @@ describe('AppShell — câblage de la nav mobile BO', () => {
   it('enveloppe le contexte d\'en-tête BO uniquement en back-office', () => {
     expect(appShell).toMatch(/return backOffice \? <BoMobileHeaderProvider>\{shell\}<\/BoMobileHeaderProvider> : shell;/);
   });
+
+  it('« Plus » referme l\'overlay d\'un second tap (toggle), au lieu de forcer l\'ouverture', () => {
+    expect(appShell).toMatch(/onOpenMore=\{\(\) => setMenuOpen\(\(o\) => !o\)\}/);
+  });
+});
+
+describe('AllPagesOverlay — reste au-dessus de la barre basse mobile BO (retour utilisateur)', () => {
+  const overlay = readFileSync('components/AllPagesOverlay.tsx', 'utf8');
+
+  it("en back-office sous md, l'overlay s'arrête avant la barre basse (ne la recouvre plus)", () => {
+    expect(overlay).toMatch(/backOffice\s*\n?\s*\?\s*'bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)\)\]\s+md:bottom-0/);
+  });
+
+  it('côté caisse (backOffice=false), le positionnement reste inchangé (bottom-0, pb-safe)', () => {
+    expect(overlay).toMatch(/:\s*'bottom-0 pb-safe'/);
+    // Toujours top-0 pl-safe pr-safe en commun aux deux cas, jamais de pb-safe
+    // inconditionnel qui redonnerait à la caisse un calcul différent.
+    expect(overlay).toMatch(/fixed top-0 right-0 left-0 z-\[60\]/);
+  });
 });

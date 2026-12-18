@@ -320,7 +320,7 @@ export default function AppShell({
           hiddenPaths={hiddenPaths}
           permissions={permSet}
           moreOpen={menuOpen}
-          onOpenMore={() => setMenuOpen(true)}
+          onOpenMore={() => setMenuOpen((o) => !o)}
         />
       )}
 

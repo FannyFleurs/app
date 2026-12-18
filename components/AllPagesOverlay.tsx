@@ -79,8 +79,16 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
     // pour que le logo et la navigation du rail restent visibles derrière.
     // Côté caisse (pas de rail), l'overlay couvre toute la largeur, y compris
     // desktop — et porte alors lui-même le logo (voir plus bas).
-    <div className={`fixed inset-y-0 right-0 left-0 z-[60] flex flex-col bg-white animate-[fadeIn_120ms_ease-out] pt-safe pb-safe pl-safe pr-safe ${
-      backOffice ? 'md:left-20 lg:left-24' : ''
+    //
+    // Sous `md` en BACK-OFFICE, l'overlay s'arrête de la même façon avant la
+    // barre de navigation basse (BoMobileBottomNav) plutôt que de la
+    // recouvrir : elle reste ainsi visible et utilisable (notamment
+    // « Plus », qui referme l'overlay d'un second tap) pendant que l'overlay
+    // est ouvert — jamais nécessaire de remonter jusqu'à la croix en haut.
+    <div className={`fixed top-0 right-0 left-0 z-[60] flex flex-col bg-white animate-[fadeIn_120ms_ease-out] pt-safe pl-safe pr-safe ${
+      backOffice
+        ? 'bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 md:pb-safe md:left-20 lg:left-24'
+        : 'bottom-0 pb-safe'
     }`}>
       <div className="h-14 flex items-center px-4 shrink-0 border-b border-border bg-white">
         {/* Logo : masqué sur desktop en BACK-OFFICE (le rail gauche, toujours
