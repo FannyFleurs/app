@@ -117,18 +117,74 @@ export default function VentesAdmin({ stores }: { stores: Store[] }) {
         subtitle="Consultez les ventes d'une journée : articles vendus, remises et modes de règlement. Cliquez une vente pour le détail."
       />
 
-      {/* Barre de contrôle : jour + boutique + recherche */}
-      <div className="card p-4 flex flex-wrap items-end gap-3">
+      {/* Mobile : barre de contrôle repensée (pas un simple repli de la
+          version desktop). Le jour tient sur une seule ligne compacte — la
+          saisie native `<input type="date">` est invisible (opacity-0),
+          superposée à une puce qui affiche la date déjà formatée : sous
+          iOS/WebKit, ce champ s'affichait nativement en pleine largeur et
+          démesurément haut dès qu'on lui laissait gérer son propre rendu.
+          « Aujourd'hui » et la boutique suivent sur leur propre ligne,
+          plutôt que de se replier n'importe où faute de place. */}
+      <div className="md:hidden card p-4 space-y-3">
         <div>
           <label className="block text-xs font-medium text-ink-soft mb-1">Jour</label>
-          {/* `max-sm:flex-wrap` : sous `sm` (téléphone), les 4 contrôles (‹,
-              date, ›, Aujourd'hui) ne tenaient pas sur une ligne — le
-              dernier bouton débordait hors écran, inatteignable. Limité à
-              `max-sm` : au-delà, le rendu desktop/tablette reste identique
-              à l'original (une simple classe `flex-wrap` non bornée changeait
-              aussi, de façon inattendue, le calcul de largeur de ce bloc par
-              le flex parent — vérifié visuellement en direct). */}
-          <div className="flex max-sm:flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setDate((d) => shiftDay(d, -1))}
+              className="h-11 w-11 shrink-0 rounded-xl border border-border bg-white hover:bg-gray-50 text-lg leading-none"
+              aria-label="Jour précédent">‹</button>
+            <div className="relative flex-1 h-11 rounded-xl border border-border bg-white overflow-hidden">
+              <span className="absolute inset-0 grid place-items-center text-sm font-medium px-2 truncate pointer-events-none">
+                {longDate(date)}
+              </span>
+              <input
+                type="date" value={date} max={todayISO()}
+                onChange={(e) => setDate(e.target.value || todayISO())}
+                aria-label="Choisir un jour"
+                className="absolute inset-0 h-full w-full opacity-0"
+              />
+            </div>
+            <button onClick={() => setDate((d) => (d >= todayISO() ? d : shiftDay(d, 1)))}
+              disabled={date >= todayISO()}
+              className="h-11 w-11 shrink-0 rounded-xl border border-border bg-white hover:bg-gray-50 text-lg leading-none disabled:opacity-40"
+              aria-label="Jour suivant">›</button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button onClick={() => setDate(todayISO())}
+            className="flex-1 h-10 px-3 rounded-xl border border-border bg-white hover:bg-gray-50 text-sm font-medium">
+            Aujourd&apos;hui
+          </button>
+          {stores.length > 1 && (
+            <div className="flex-1">
+              <StoreScopeSelect
+                stores={[{ id: '', name: 'Toutes les boutiques' }, ...stores]}
+                value={storeId}
+                onChange={setStoreId}
+                hideLabel
+              />
+            </div>
+          )}
+        </div>
+
+        <input
+          className="input h-10 text-sm w-full"
+          placeholder="N° ticket, vendeur, client…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+
+        <div className="text-sm font-semibold tabular-nums pt-1 border-t border-border">
+          {summary.count} vente{summary.count > 1 ? 's' : ''} · {formatEUR(summary.total)}
+        </div>
+      </div>
+
+      {/* Desktop/tablette (≥ md) : barre de contrôle d'origine, strictement
+          inchangée. */}
+      <div className="hidden md:flex card p-4 flex-wrap items-end gap-3">
+        <div>
+          <label className="block text-xs font-medium text-ink-soft mb-1">Jour</label>
+          <div className="flex items-center gap-1.5">
             <button onClick={() => setDate((d) => shiftDay(d, -1))}
               className="h-10 w-10 rounded-xl border border-border bg-white hover:bg-gray-50 text-lg leading-none"
               aria-label="Jour précédent">‹</button>

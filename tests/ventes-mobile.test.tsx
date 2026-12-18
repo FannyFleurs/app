@@ -47,7 +47,10 @@ function mockFetch() {
  *  le DOM sous jsdom (pas de media query) : on scope systématiquement à la
  *  liste mobile, reconnue par ses classes exactes. */
 function mobileList(container: HTMLElement): HTMLElement {
-  const el = container.querySelector('.md\\:hidden.card');
+  // `.md\:hidden.card` seul matcherait aussi la barre de contrôle mobile
+  // (jour/boutique/recherche, elle aussi `md:hidden card`) : la liste des
+  // ventes se distingue par sa classe `divide-y`.
+  const el = container.querySelector('.md\\:hidden.card.divide-y');
   if (!el) throw new Error('Liste mobile introuvable');
   return el as HTMLElement;
 }
@@ -88,16 +91,39 @@ describe('Ventes — liste mobile (md:hidden) vs tableau desktop (hidden md:bloc
     expect(within(table).getByText('TCK-0002')).toBeTruthy();
   });
 
-  it("le bloc de navigation par jour (‹, date, ›, Aujourd'hui) peut passer à la ligne sous `sm` plutôt que de déborder hors écran à largeur de téléphone, SANS changer le rendu dès `sm` (desktop/tablette)", () => {
+  it("la barre de contrôle mobile (md:hidden) est une mise en page dédiée, pas un repli de la desktop : jour sur une ligne compacte (‹, puce de date, ›), reste en dessous", () => {
     mockFetch();
-    render(<VentesAdmin stores={[]} />);
-    const prevBtn = screen.getByLabelText('Jour précédent');
-    const row = prevBtn.parentElement as HTMLElement;
-    const tokens = row.className.split(/\s+/);
-    expect(tokens).toContain('max-sm:flex-wrap');
-    // Jamais de `flex-wrap` non borné : ça changeait aussi, de façon
-    // inattendue, le rendu desktop (constaté en direct).
-    expect(tokens).not.toContain('flex-wrap');
+    const { container } = render(<VentesAdmin stores={[]} />);
+    const mobileBar = container.querySelector('.md\\:hidden.card.p-4.space-y-3') as HTMLElement;
+    expect(mobileBar).toBeTruthy();
+    const row = within(mobileBar).getByLabelText('Jour précédent').parentElement as HTMLElement;
+    // Jamais de classe flex-wrap (bornée ou non) sur cette ligne : elle est
+    // conçue pour tenir sur une seule ligne à largeur de téléphone, pas
+    // repliée en cas de débordement.
+    expect(row.className).not.toMatch(/flex-wrap/);
+    // Le jour par défaut est « aujourd'hui » (horloge réelle) : on vérifie
+    // juste que la puce affiche un texte de date non vide, formaté en
+    // français (contient une année à 4 chiffres), sans fixer une date en dur.
+    const chip = row.querySelector('span')!;
+    expect(chip.textContent).toMatch(/\d{4}/);
+  });
+
+  it("sous iOS/WebKit, le champ de date natif est invisible (opacity-0) — seule la puce affichant la date formatée est visible, pour éviter le rendu natif disproportionné constaté en direct", () => {
+    mockFetch();
+    const { container } = render(<VentesAdmin stores={[]} />);
+    const mobileBar = container.querySelector('.md\\:hidden.card.p-4.space-y-3') as HTMLElement;
+    const nativeInput = within(mobileBar).getByLabelText('Choisir un jour');
+    expect(nativeInput.className).toMatch(/\bopacity-0\b/);
+  });
+
+  it('la barre de contrôle desktop (hidden md:flex) reste strictement la mise en page d\'origine (une seule ligne, « Aujourd\'hui » inclus)', () => {
+    mockFetch();
+    const { container } = render(<VentesAdmin stores={[]} />);
+    const desktopBar = container.querySelector('.hidden.md\\:flex.card') as HTMLElement;
+    expect(desktopBar).toBeTruthy();
+    expect(within(desktopBar).getByText("Aujourd'hui")).toBeTruthy();
+    const row = within(desktopBar).getByLabelText('Jour précédent').parentElement as HTMLElement;
+    expect(row.className).not.toMatch(/flex-wrap/);
   });
 
   it('cliquer une carte mobile ouvre le détail de la vente (même action que cliquer la ligne du tableau)', async () => {
