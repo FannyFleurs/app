@@ -37,16 +37,18 @@ export default function ProductStockTile({ productId, storeId, onOpenMovement }:
 
   const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/\.?0+$/, ''));
   const total = levels.reduce((s, l) => s + Number(l.quantity), 0);
-  // Rouge dès qu'UNE boutique est sous son seuil mini — même repère que
-  // l'onglet Stock, pour ne pas en inventer un second.
-  const anyLow = levels.some((l) => {
-    const min = l.min_stock != null ? Number(l.min_stock) : null;
-    return min != null && min > 0 && Number(l.quantity) <= min;
-  });
   const unit = levels[0]?.unit ?? null;
+  // Badge : vert pâle dès que du stock est disponible, rouge à 0 ou en
+  // négatif — un repère immédiat, sans avoir à lire le chiffre.
+  const hasStock = levels.length > 0;
+  const positive = hasStock && total > 0;
 
   return (
-    <section className="rounded-xl border border-border bg-white p-3 sm:p-4">
+    <section className={`rounded-xl border p-3 sm:p-4 ${
+      !hasStock ? 'border-border bg-white'
+      : positive ? 'border-success/20 bg-success/10'
+      : 'border-danger/20 bg-danger/10'
+    }`}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-semibold text-ink">Stock</h3>
@@ -58,7 +60,7 @@ export default function ProductStockTile({ productId, storeId, onOpenMovement }:
             </p>
           ) : (
             <p className={`mt-1 text-2xl font-semibold tabular-nums ${
-              anyLow ? 'text-danger' : total <= 0 ? 'text-warning' : 'text-ink'
+              positive ? 'text-success' : 'text-danger'
             }`}>
               {fmt(total)}{unit ? ` ${unit}` : ''}
               {!storeId && levels.length > 1 && (
