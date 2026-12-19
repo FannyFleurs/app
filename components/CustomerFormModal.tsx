@@ -267,11 +267,11 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
         <div className="grid grid-cols-2 gap-3">
           {!isPro ? (
             <>
-              <Field label="Prénom *">
-                <input className="input" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-              </Field>
               <Field label="Nom *">
                 <input className="input" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+              </Field>
+              <Field label="Prénom *">
+                <input className="input" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
               </Field>
             </>
           ) : (
