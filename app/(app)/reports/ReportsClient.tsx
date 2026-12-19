@@ -21,7 +21,7 @@ import Badge from '@/components/Badge';
  * intervention.
  */
 
-type Report = 'sales' | 'lines' | 'by_category' | 'by_supplier' | 'debts' | 'settlements' | 'refunds' | 'cancellations' | 'vouchers' | 'shrinkage';
+type Report = 'sales' | 'lines' | 'by_category' | 'by_supplier' | 'debts' | 'settlements' | 'payment_methods' | 'refunds' | 'cancellations' | 'vouchers' | 'shrinkage';
 
 interface SalesDay {
   day: string; tickets: number;
@@ -90,6 +90,17 @@ interface SettlementsData {
   totals: { count: number; amount: number; by_method: Record<string, number> };
 }
 
+interface PaymentMethodsDay {
+  day: string;
+  methods: Record<string, { amount: number; count: number }>;
+  total: number;
+}
+interface PaymentMethodsData {
+  days: PaymentMethodsDay[];
+  methodLabels: string[];
+  totals: { count: number; amount: number; methods: Record<string, { amount: number; count: number }> };
+}
+
 interface RefundRow {
   id: string; date: string; number: string; receipt: string | null;
   seller: string | null; customer: string | null; store: string | null;
@@ -153,6 +164,10 @@ const REPORTS: Array<{
   {
     key: 'settlements', label: 'Règlements de comptes', icon: 'card', endpoint: 'account-settlements',
     help: "Chaque règlement d'un solde client « en compte » sur la période : qui l'a saisi, pour quel client, combien et par quel moyen — facture soldée ou règlement direct depuis la fiche client.",
+  },
+  {
+    key: 'payment_methods', label: 'Moyens de règlement', icon: 'card', endpoint: 'payment-methods',
+    help: "Les encaissements de la période (ventes et règlements différés) ventilés par moyen de règlement, jour par jour — y compris les moyens personnalisés (ex. « Carte Vitrine »), chacun sous son propre libellé. Utile pour vérifier un remboursement ou un relevé bancaire.",
   },
   {
     key: 'refunds', label: 'Remboursements', icon: 'invoices', endpoint: 'refunds',
@@ -471,6 +486,7 @@ export default function ReportsClient({ stores }: { stores: { id: string; name: 
                 {report === 'by_supplier' && <SupplierTable data={data as unknown as SupplierData} />}
                 {report === 'debts' && <DebtsTable data={data as unknown as DebtsData} />}
                 {report === 'settlements' && <SettlementsTable data={data as unknown as SettlementsData} />}
+                {report === 'payment_methods' && <PaymentMethodsTable data={data as unknown as PaymentMethodsData} />}
                 {report === 'refunds' && <RefundsTable data={data as unknown as RefundsData} />}
                 {report === 'cancellations' && <CancelTable data={data as unknown as CancelData} />}
                 {report === 'vouchers' && <VouchersTable data={data as unknown as VouchersData} />}
@@ -828,6 +844,65 @@ function SettlementsTable({ data }: { data: SettlementsData }) {
   );
 }
 
+/**
+ * Moyens de règlement, jour par jour : réunit les paiements de vente et les
+ * règlements différés (solde client réglé plus tard, voir
+ * app/api/reports/payment-methods/route.ts) sous un même libellé par moyen —
+ * y compris un moyen personnalisé (ex. « Carte Vitrine »), affiché sous son
+ * propre libellé plutôt que noyé sous « Autre ». Les pastilles au-dessus du
+ * tableau donnent le total de la période ; le tableau détaille jour par jour,
+ * pour un rapprochement avec un relevé bancaire ou un remboursement reçu.
+ */
+function PaymentMethodsTable({ data }: { data: PaymentMethodsData }) {
+  if (data.days.length === 0) return <Empty />;
+  return (
+    <div className="space-y-3">
+      {data.methodLabels.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {data.methodLabels.map((m) => (
+            <span key={m} className="rounded-xl border border-border bg-gray-50 px-3 py-1.5 text-xs">
+              <span className="text-ink-soft">{m}</span>{' '}
+              <span className="font-semibold tabular-nums">{formatEUR(data.totals.methods[m]?.amount ?? 0)}</span>
+              <span className="text-ink-soft"> · {data.totals.methods[m]?.count ?? 0}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse">
+          <thead>
+            <tr className="text-[11px] uppercase tracking-wider text-ink-soft">
+              <Th sticky>Date</Th>
+              {data.methodLabels.map((m) => <Th key={m} right>{m}</Th>)}
+              <Th right>Total</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.days.map((d) => (
+              <tr key={d.day} className="border-t border-border hover:bg-gray-50/60">
+                <Td sticky><span className="font-medium">{frDate(d.day)}</span></Td>
+                {data.methodLabels.map((m) => (
+                  <Td key={m} right>{d.methods[m] ? formatEUR(d.methods[m]!.amount) : '—'}</Td>
+                ))}
+                <Td right strong>{formatEUR(d.total)}</Td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-ink/20 font-semibold bg-gray-50">
+              <Td sticky>Total</Td>
+              {data.methodLabels.map((m) => (
+                <Td key={m} right>{formatEUR(data.totals.methods[m]?.amount ?? 0)}</Td>
+              ))}
+              <Td right>{formatEUR(data.totals.amount)}</Td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 interface ShrinkageLine {
   id: string; date: string; type: string; product: string; sku: string | null;
   store: string | null; quantity_delta: number; new_quantity: number;
@@ -1169,6 +1244,19 @@ function csvRows(report: Report, data: Record<string, unknown>): string[][] {
       rows.push([
         frDateTime(l.date), l.cashier ?? '', l.customer ?? '', l.store ?? '',
         PAYMENT_LABELS[l.method] ?? l.method, l.reference ?? '', n(l.amount),
+      ]);
+    }
+    return rows;
+  }
+
+  if (report === 'payment_methods') {
+    const d = data as unknown as PaymentMethodsData;
+    rows.push(['Date', ...d.methodLabels, 'Total']);
+    for (const x of d.days) {
+      rows.push([
+        x.day,
+        ...d.methodLabels.map((m) => n(x.methods[m]?.amount ?? 0)),
+        n(x.total),
       ]);
     }
     return rows;
