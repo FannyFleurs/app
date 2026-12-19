@@ -7,6 +7,7 @@ import { round2 } from '@/lib/services/money';
 import { getOrCreateDeviceId } from '@/lib/device';
 import ProductHistory from './ProductHistory';
 import ProductStock from './ProductStock';
+import ProductStockTile from './ProductStockTile';
 import ProductMovement from './ProductMovement';
 import LabelPrintModal from './LabelPrintModal';
 
@@ -1059,6 +1060,16 @@ export default function ProductFormModal({
 
           {/* COLONNE DROITE */}
           <div className="space-y-3">
+
+            {/* STOCK — consultation rapide sans ouvrir l'onglet Stock, avec
+                un accès direct à l'onglet Mouvement pour le corriger. */}
+            {product && !duplicateMode && (
+              <ProductStockTile
+                productId={product.id}
+                storeId={posteStoreOverride ?? undefined}
+                onOpenMovement={() => setTab('movement')}
+              />
+            )}
 
             {/* PHOTO */}
             <section className="rounded-xl border border-border bg-white p-3 sm:p-4">
