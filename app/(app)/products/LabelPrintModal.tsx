@@ -55,20 +55,21 @@ export default function LabelPrintModal({
   }
 
 
-  function printLabels() {
+  function printLabels(opts?: { noBarcode?: boolean }) {
     setError(null);
-    const doc = buildLabelsDocument([{ product, qty }], settings);
+    const s = opts?.noBarcode ? { ...settings, show_barcode: false } : settings;
+    const doc = buildLabelsDocument([{ product, qty }], s);
     if (!openPrintWindow(doc)) {
       setError('Autorisez les fenêtres pop-up pour lancer l\'impression.');
     }
   }
 
-  async function printCloud() {
+  async function printCloud(opts?: { noBarcode?: boolean }) {
     setError(null); setCloudMsg(null); setSending(true);
     try {
       const r = await fetch('/api/cloudprnt/print-labels', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entries: [{ product, qty }], store_id: storeId }),
+        body: JSON.stringify({ entries: [{ product, qty }], store_id: storeId, no_barcode: opts?.noBarcode }),
       });
       if (r.ok) {
         const j = await r.json();
@@ -84,7 +85,7 @@ export default function LabelPrintModal({
         // pas l'opérateur sans solution, on bascule sur l'impression navigateur.
         setCloudPrinter(null);
         setError('Aucune imprimante étiquettes active — impression par le navigateur.');
-        printLabels();
+        printLabels(opts);
         return;
       }
       setError(j?.message
@@ -95,6 +96,11 @@ export default function LabelPrintModal({
     } finally {
       setSending(false);
     }
+  }
+
+  function printWithoutBarcode() {
+    if (cloudPrinter) void printCloud({ noBarcode: true });
+    else printLabels({ noBarcode: true });
   }
 
   return (
@@ -146,6 +152,9 @@ export default function LabelPrintModal({
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button onClick={onClose} className="btn-ghost">Fermer</button>
+          <button onClick={printWithoutBarcode} disabled={qty < 1 || sending} className="btn-ghost">
+            Imprimer sans code-barres
+          </button>
           {/* Imprimante déclarée : impression directe, sans alternative — le
               repli navigateur reste automatique si elle devient injoignable. */}
           {cloudPrinter ? (
@@ -153,7 +162,7 @@ export default function LabelPrintModal({
               {sending ? 'Envoi…' : `🖨 Imprimer${qty > 1 ? ` ${qty} étiquettes` : " l'étiquette"}`}
             </button>
           ) : (
-            <button onClick={printLabels} disabled={qty < 1} className="btn-primary">
+            <button onClick={() => printLabels()} disabled={qty < 1} className="btn-primary">
               {qty >= 1
                 ? (qty > 1 ? `Imprimer ${qty} étiquettes` : 'Imprimer l\'étiquette')
                 : 'Imprimer'}

@@ -23,6 +23,9 @@ const productSchema = z.object({
 const schema = z.object({
   entries: z.array(z.object({ product: productSchema, qty: z.number().int().min(1).max(200) })).min(1),
   store_id: z.string().uuid().nullable().optional(),
+  // Force l'absence de code-barres pour CET envoi uniquement, sans toucher
+  // au réglage enregistré (bouton dédié « Imprimer sans code-barres »).
+  no_barcode: z.boolean().optional(),
 });
 
 /**
@@ -42,7 +45,8 @@ export async function POST(req: Request) {
     `SELECT value FROM settings WHERE organization_id = $1 AND key = $2`,
     [g.user.organizationId, LABEL_KEY],
   );
-  const settings = mergeLabelDefaults((st.rows[0]?.value as Record<string, unknown>) ?? null);
+  let settings = mergeLabelDefaults((st.rows[0]?.value as Record<string, unknown>) ?? null);
+  if (parsed.data.no_barcode) settings = { ...settings, show_barcode: false };
 
   const entries = parsed.data.entries.map((e) => ({ product: e.product as LabelProduct, qty: e.qty }));
   const count = countLabels(entries);
