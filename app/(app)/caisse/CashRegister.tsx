@@ -1819,10 +1819,15 @@ export default function CashRegister({
   useEffect(() => { productsRef.current = products; }, [products]);
   const modalOpenRef = useRef(false);
   useEffect(() => {
+    // La modale de ticket (receipt) reste VOLONTAIREMENT exclue : le panier
+    // est déjà réinitialisé pour la vente suivante dès la validation (cf.
+    // onValidated), et un comptoir qui oublie cette modale ouverte ne doit
+    // pas empêcher de scanner les articles du client suivant en attendant
+    // qu'elle se ferme (automatiquement ou manuellement).
     modalOpenRef.current =
       showPayment || showOpenSession || showHeld || showFreePrice !== null ||
       showPicker || discountLineKey !== null || justifyAction !== null ||
-      cartActions !== null || showOrderModal || showScanner || receipt !== null;
+      cartActions !== null || showOrderModal || showScanner;
   });
 
   // Scanner USB / douchette global : capture les caractères tapés

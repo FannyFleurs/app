@@ -8,8 +8,8 @@ import LabelPrintModal from '@/app/(app)/products/LabelPrintModal';
  * d'étiquettes : imprime avec la quantité saisie, sans le code-barres, sans
  * rien changer au réglage enregistré ni aux boutons existants.
  */
-const buildLabelsDocument = vi.fn(() => '<html></html>');
-const openPrintWindow = vi.fn(() => true);
+const buildLabelsDocument = vi.fn((..._args: unknown[]) => '<html></html>');
+const openPrintWindow = vi.fn((..._args: unknown[]) => true);
 
 vi.mock('@/lib/services/label-print', async () => {
   const actual = await vi.importActual<typeof import('@/lib/services/label-print')>('@/lib/services/label-print');

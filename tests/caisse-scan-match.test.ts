@@ -137,4 +137,18 @@ describe('Listener global de scan — accepte tout caractère simple, pas une li
     expect(src).not.toMatch(/e\.key\.length === 1 && \/\^\[0-9a-zA-Z/);
     expect(src).toMatch(/if \(e\.key\.length === 1\) \{\s*buf\.push\(\{ key: e\.key, t: now \}\);/);
   });
+
+  it("la modale de ticket (receipt) ne bloque plus le scan en arrière-plan", () => {
+    // Retour utilisateur : la modale de validation (ticket) reste souvent
+    // ouverte pendant qu'une nouvelle vente démarre déjà au comptoir — le
+    // panier de la vente suivante est réinitialisé dès la validation (avant
+    // même l'affichage de cette modale), donc scanner doit continuer à
+    // fonctionner pendant qu'elle est affichée, pour que l'article soit déjà
+    // dans le panier à sa fermeture. Les AUTRES modales (paiement, mise en
+    // attente, etc.) continuent elles de bloquer le scan.
+    const block = src.match(/modalOpenRef\.current =\s*\n([\s\S]*?);\s*\n\s*\}\);/);
+    expect(block).toBeTruthy();
+    expect(block![1]).not.toMatch(/receipt !== null/);
+    expect(block![1]).toMatch(/showPayment/);
+  });
 });
