@@ -92,15 +92,21 @@ export default function LeftRail({
 
   if (backOffice) {
     return (
-      // Rail clair : fond blanc, bord discret, texte sombre. L'élément actif
-      // est une pastille grise claire (var(--primary-soft)) à texte d'accent —
-      // le seul aplat du rail, repérable sans se confondre avec un bouton.
+      // Rail coloré, dans les tons de la marque/du thème choisi : utilise
+      // --brand-primary* (jamais neutralisé par le BO, contrairement à
+      // --primary*) pour éviter le ton-sur-ton d'un rail blanc sur fond
+      // clair. Actif = pastille du jaune de marque (--brand-primary-soft),
+      // même langage que le reste de l'app (« le jaune signale ce qui est
+      // actif », voir le commentaire de palette en tête de ce fichier).
       <aside
-        className={`hidden md:flex flex-col shrink-0 h-full bg-surface border-r border-border text-ink transition-[width] duration-150 ${
+        className={`hidden md:flex flex-col shrink-0 h-full text-white transition-[width] duration-150 ${
           collapsed ? 'w-16' : 'w-56 lg:w-60'
         }`}
+        style={{ backgroundColor: 'var(--brand-primary-deep)' }}
       >
-        {/* Logo + titre back-office. Replié, seul le monogramme reste. */}
+        {/* Logo + titre back-office. Replié, seul le monogramme reste. Le
+            logo garde un fond clair dédié : un logo pensé pour un fond blanc
+            resterait illisible posé directement sur la couleur de marque. */}
         <Link
           href="/dashboard"
           className={`flex items-center gap-2 h-14 shrink-0 ${collapsed ? 'justify-center px-0' : 'px-3'}`}
@@ -108,13 +114,15 @@ export default function LeftRail({
         >
           {/* Pas de monogramme « H » : uniquement le logo configuré. */}
           {(brand.bo_logo_url || brand.logo_url) && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={brand.bo_logo_url || brand.logo_url} alt={brand.brand_name} className="h-10 w-auto max-w-[140px] object-contain shrink-0" />
+            <span className="grid place-items-center rounded-lg bg-white/95 p-1.5 shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={brand.bo_logo_url || brand.logo_url} alt={brand.brand_name} className="h-7 w-auto max-w-[120px] object-contain" />
+            </span>
           )}
           {!collapsed && (
             <div className="min-w-0">
-              <div className="text-[13px] font-semibold leading-tight truncate text-ink">Back-office</div>
-              <div className="text-[10px] leading-tight truncate text-ink-soft">Gestion à distance</div>
+              <div className="text-[13px] font-semibold leading-tight truncate text-white">Back-office</div>
+              <div className="text-[10px] leading-tight truncate text-white/60">Gestion à distance</div>
             </div>
           )}
         </Link>
@@ -127,7 +135,7 @@ export default function LeftRail({
           aria-label={collapsed ? 'Ouvrir le menu' : 'Fermer le menu'}
           aria-expanded={!collapsed}
           title={collapsed ? 'Ouvrir le menu' : 'Fermer le menu'}
-          className={`mx-2 mb-1 flex h-7 items-center justify-center rounded-lg text-ink-soft hover:bg-gray-100 hover:text-ink transition-colors ${
+          className={`mx-2 mb-1 flex h-7 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white transition-colors ${
             collapsed ? 'w-12' : 'self-end w-8'
           }`}
         >
@@ -146,9 +154,9 @@ export default function LeftRail({
             return (
               <div key={g} className="px-2">
                 {collapsed ? (
-                  <div className="mx-3 mb-1 h-px bg-border" />
+                  <div className="mx-3 mb-1 h-px bg-white/15" />
                 ) : (
-                  <div className="px-3 mb-0.5 text-[9px] uppercase tracking-widest text-ink-soft font-semibold">
+                  <div className="px-3 mb-0.5 text-[9px] uppercase tracking-widest text-white/45 font-semibold">
                     {g}
                   </div>
                 )}
@@ -159,14 +167,15 @@ export default function LeftRail({
                       <Link
                         key={i.href}
                         href={i.href}
-                        // Actif = pastille grise claire, texte d'accent : le
-                        // seul aplat du rail, on le trouve sans le chercher.
+                        // Actif = pastille du jaune de marque, texte vert
+                        // profond : le seul aplat du rail, on le trouve sans
+                        // le chercher.
                         title={collapsed ? i.label : undefined}
                         className={`flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors ${
                           collapsed ? 'justify-center px-0 py-1.5' : 'px-2.5 py-1.5'
-                        } ${active ? '' : 'text-ink-soft hover:bg-gray-100 hover:text-ink'}`}
+                        } ${active ? '' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}
                         style={active
-                          ? { backgroundColor: 'var(--primary-soft)', color: 'var(--primary)' }
+                          ? { backgroundColor: 'var(--brand-primary-soft)', color: 'var(--brand-primary-deep)' }
                           : undefined}
                       >
                         <Icon name={i.icon} size={18} />
@@ -180,24 +189,24 @@ export default function LeftRail({
           })}
         </nav>
 
-        <div className="border-t border-border px-2 py-3 space-y-1.5 shrink-0">
+        <div className="border-t border-white/15 px-2 py-3 space-y-1.5 shrink-0">
           <button
             onClick={onLogout}
-            className={`w-full flex items-center gap-2 rounded-xl py-1.5 hover:bg-gray-100 text-sm text-left transition-colors ${
+            className={`w-full flex items-center gap-2 rounded-xl py-1.5 hover:bg-white/10 text-sm text-left transition-colors ${
               collapsed ? 'justify-center px-0' : 'px-2.5'
             }`}
             title={`${user.fullName} — se déconnecter`}
           >
             <span
               className="grid h-8 w-8 place-items-center rounded-full font-semibold text-xs shrink-0"
-              style={{ backgroundColor: 'var(--primary-soft)', color: 'var(--primary)' }}
+              style={{ backgroundColor: 'var(--brand-primary-soft)', color: 'var(--brand-primary-deep)' }}
             >
               {initials}
             </span>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="truncate font-medium text-[13px] text-ink">{user.fullName}</div>
-                <div className="truncate text-[10px] text-ink-soft">Se déconnecter</div>
+                <div className="truncate font-medium text-[13px] text-white">{user.fullName}</div>
+                <div className="truncate text-[10px] text-white/60">Se déconnecter</div>
               </div>
             )}
           </button>

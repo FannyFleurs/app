@@ -33,6 +33,13 @@
   --primary: #335355;
   --primary-deep: #335355;
   --primary-soft: #F9E3B0;
+  /* Mêmes valeurs que --primary*, mais JAMAIS redéfinies par le BO
+     (body[data-bo="1"] ne les touche pas) : permettent à un élément du BO
+     de garder la vraie couleur de la marque/du thème choisi (ex. la sidebar
+     colorée), même quand --primary bascule en neutre pour le reste du BO. */
+  --brand-primary: #335355;
+  --brand-primary-deep: #335355;
+  --brand-primary-soft: #F9E3B0;
 
   /* Neutres chauds. Le fond tire très légèrement vers l'ivoire pour que les
      cartes blanches se détachent sans qu'on ait besoin d'ombres. */
@@ -99,25 +106,28 @@
    ne l'atteint. */
 .hellopos-mac .pos-catalog { zoom: 1; }
 
-body[data-theme="hellopos"]   { --primary: #335355; --primary-deep: #335355; --primary-soft: #F9E3B0; }
-body[data-theme="sage"]       { --primary: #5C6F5D; --primary-deep: #45543F; --primary-soft: #EDF1ED; }
-body[data-theme="charcoal"]   { --primary: #2A2F33; --primary-deep: #15191C; --primary-soft: #EEEEF0; }
-body[data-theme="navy"]       { --primary: #1F3A5F; --primary-deep: #15294A; --primary-soft: #E6EDF6; }
-body[data-theme="terracotta"] { --primary: #B5683E; --primary-deep: #8E4F2F; --primary-soft: #F7EAE0; }
-body[data-theme="rose"]       { --primary: #B85C5C; --primary-deep: #8E4040; --primary-soft: #F8E8E8; }
-body[data-theme="amber"]      { --primary: #B7791F; --primary-deep: #8E5B15; --primary-soft: #F7EFD7; }
-body[data-theme="plum"]       { --primary: #7A3C6E; --primary-deep: #5C2C53; --primary-soft: #F1E4EE; }
-body[data-theme="emerald"]    { --primary: #1E7A5E; --primary-deep: #155C46; --primary-soft: #E4F2EC; }
-body[data-theme="teal"]       { --primary: #0E7490; --primary-deep: #0B5B70; --primary-soft: #E1EFF3; }
-body[data-theme="bordeaux"]   { --primary: #7B2D3A; --primary-deep: #5D2029; --primary-soft: #F3E4E7; }
-body[data-theme="lavender"]   { --primary: #6D5D9C; --primary-deep: #524879; --primary-soft: #ECE9F4; }
+body[data-theme="hellopos"]   { --primary: #335355; --primary-deep: #335355; --primary-soft: #F9E3B0; --brand-primary: #335355; --brand-primary-deep: #335355; --brand-primary-soft: #F9E3B0; }
+body[data-theme="sage"]       { --primary: #5C6F5D; --primary-deep: #45543F; --primary-soft: #EDF1ED; --brand-primary: #5C6F5D; --brand-primary-deep: #45543F; --brand-primary-soft: #EDF1ED; }
+body[data-theme="charcoal"]   { --primary: #2A2F33; --primary-deep: #15191C; --primary-soft: #EEEEF0; --brand-primary: #2A2F33; --brand-primary-deep: #15191C; --brand-primary-soft: #EEEEF0; }
+body[data-theme="navy"]       { --primary: #1F3A5F; --primary-deep: #15294A; --primary-soft: #E6EDF6; --brand-primary: #1F3A5F; --brand-primary-deep: #15294A; --brand-primary-soft: #E6EDF6; }
+body[data-theme="terracotta"] { --primary: #B5683E; --primary-deep: #8E4F2F; --primary-soft: #F7EAE0; --brand-primary: #B5683E; --brand-primary-deep: #8E4F2F; --brand-primary-soft: #F7EAE0; }
+body[data-theme="rose"]       { --primary: #B85C5C; --primary-deep: #8E4040; --primary-soft: #F8E8E8; --brand-primary: #B85C5C; --brand-primary-deep: #8E4040; --brand-primary-soft: #F8E8E8; }
+body[data-theme="amber"]      { --primary: #B7791F; --primary-deep: #8E5B15; --primary-soft: #F7EFD7; --brand-primary: #B7791F; --brand-primary-deep: #8E5B15; --brand-primary-soft: #F7EFD7; }
+body[data-theme="plum"]       { --primary: #7A3C6E; --primary-deep: #5C2C53; --primary-soft: #F1E4EE; --brand-primary: #7A3C6E; --brand-primary-deep: #5C2C53; --brand-primary-soft: #F1E4EE; }
+body[data-theme="emerald"]    { --primary: #1E7A5E; --primary-deep: #155C46; --primary-soft: #E4F2EC; --brand-primary: #1E7A5E; --brand-primary-deep: #155C46; --brand-primary-soft: #E4F2EC; }
+body[data-theme="teal"]       { --primary: #0E7490; --primary-deep: #0B5B70; --primary-soft: #E1EFF3; --brand-primary: #0E7490; --brand-primary-deep: #0B5B70; --brand-primary-soft: #E1EFF3; }
+body[data-theme="bordeaux"]   { --primary: #7B2D3A; --primary-deep: #5D2029; --primary-soft: #F3E4E7; --brand-primary: #7B2D3A; --brand-primary-deep: #5D2029; --brand-primary-soft: #F3E4E7; }
+body[data-theme="lavender"]   { --primary: #6D5D9C; --primary-deep: #524879; --primary-soft: #ECE9F4; --brand-primary: #6D5D9C; --brand-primary-deep: #524879; --brand-primary-soft: #ECE9F4; }
 
 /* Back-office : palette NEUTRE (charcoal / gris) au lieu du vert de marque.
    Posé via l'attribut data-bo par AppShell — s'applique UNIQUEMENT au BO,
    la caisse garde l'identité verte. On ne touche qu'aux variables d'accent
    (surfaces pleines, boutons, éléments actifs, barre supérieure) ; les
    couleurs de statut (succès / alerte / danger) restent inchangées.
-   Placé après les thèmes pour l'emporter à spécificité égale. */
+   Placé après les thèmes pour l'emporter à spécificité égale.
+   Volontairement absents ici : --brand-primary* (voir :root) — un élément
+   du BO qui veut rester dans les tons réels de la marque/du thème choisi
+   (ex. LeftRail en BO) les utilise au lieu de --primary*. */
 body[data-bo="1"] {
   --primary: #2A2F33;
   --primary-deep: #15191C;
