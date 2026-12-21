@@ -104,9 +104,7 @@ export default function LeftRail({
         }`}
         style={{ backgroundColor: 'var(--brand-primary-deep)' }}
       >
-        {/* Logo + titre back-office. Replié, seul le monogramme reste. Le
-            logo garde un fond clair dédié : un logo pensé pour un fond blanc
-            resterait illisible posé directement sur la couleur de marque. */}
+        {/* Logo + titre back-office. Replié, seul le monogramme reste. */}
         <Link
           href="/dashboard"
           className={`flex items-center gap-2 h-14 shrink-0 ${collapsed ? 'justify-center px-0' : 'px-3'}`}
@@ -114,10 +112,8 @@ export default function LeftRail({
         >
           {/* Pas de monogramme « H » : uniquement le logo configuré. */}
           {(brand.bo_logo_url || brand.logo_url) && (
-            <span className="grid place-items-center rounded-lg bg-white/95 p-1.5 shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={brand.bo_logo_url || brand.logo_url} alt={brand.brand_name} className="h-7 w-auto max-w-[120px] object-contain" />
-            </span>
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.bo_logo_url || brand.logo_url} alt={brand.brand_name} className="h-10 w-auto max-w-[140px] object-contain shrink-0" />
           )}
           {!collapsed && (
             <div className="min-w-0">
