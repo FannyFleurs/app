@@ -246,10 +246,20 @@ export default function AppShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Zones de sécurité (encoche, barre de titre macOS de l'app « Conçue pour
+  // iPad »…) : posées sur CE conteneur racine, donc hors de la rangée
+  // sidebar+contenu. En BO, son fond (bg-bg, ivoire) créait une bande claire
+  // au-dessus de la sidebar colorée, disjointe d'elle. On colore ce fond dans
+  // les mêmes tons que la sidebar (--brand-primary-deep) UNIQUEMENT en BO :
+  // la carte de contenu (blanche, posée plus bas) n'est pas concernée ; côté
+  // caisse, bg-bg reste inchangé.
   const shell = (
     <div
-      className={`app-shell-root h-app overflow-hidden flex flex-col bg-bg pt-safe pl-safe pr-safe pb-safe ${uiScale !== UI_SCALE_DEFAULT ? 'ui-scaled' : ''}`}
-      style={uiScale !== UI_SCALE_DEFAULT ? ({ ['--ui-scale' as string]: String(uiScale) } as React.CSSProperties) : undefined}
+      className={`app-shell-root h-app overflow-hidden flex flex-col pt-safe pl-safe pr-safe pb-safe ${backOffice ? '' : 'bg-bg'} ${uiScale !== UI_SCALE_DEFAULT ? 'ui-scaled' : ''}`}
+      style={{
+        ...(backOffice ? { backgroundColor: 'var(--brand-primary-deep)' } : undefined),
+        ...(uiScale !== UI_SCALE_DEFAULT ? ({ ['--ui-scale' as string]: String(uiScale) } as React.CSSProperties) : undefined),
+      }}
     >
       <SessionKeepAlive />
       <SchoolModeBanner />
