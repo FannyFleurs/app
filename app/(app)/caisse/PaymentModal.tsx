@@ -548,11 +548,16 @@ export default function PaymentModal({ saleId, totalTtc, lines = [], storeId, ha
               {methods.map((m) => {
                 // « En compte » désactivé sans client (vente anonyme).
                 const blockedDeferred = m.kind === 'deferred' && !hasCustomer;
+                // Espèces : désactivé tant que l'hôtesse n'a pas saisi le
+                // montant donné par le client (nécessaire au calcul du rendu
+                // monnaie) — les autres modes restent utilisables sans saisie
+                // (montant exact du reste à payer alloué directement).
+                const cashNeedsAmount = m.kind === 'cash' && Number(amountStr || '0') <= 0;
                 return (
                 <button
                   key={m.kind + m.label}
                   onClick={() => tapMethod(m)}
-                  disabled={(remaining <= 0 && Number(amountStr || '0') <= 0) || blockedDeferred}
+                  disabled={(remaining <= 0 && Number(amountStr || '0') <= 0) || blockedDeferred || cashNeedsAmount}
                   title={blockedDeferred ? 'Rattachez un client pour payer en compte' : undefined}
                   className="btn-soft h-12 lg:h-16 text-sm lg:text-base font-medium px-2 leading-tight disabled:opacity-40"
                 >
