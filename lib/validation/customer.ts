@@ -11,6 +11,9 @@ export const customerInputSchema = z.object({
   last_name: z.string().max(80).nullable().optional(),
   company_name: z.string().max(160).nullable().optional(),
   email: z.string().email().max(160).nullable().optional().or(z.literal('')),
+  // Email d'envoi des factures, si différent de l'email de contact
+  // ci-dessus (vide = pas de différence, la facture part à l'email de contact).
+  billing_email: z.string().email().max(160).nullable().optional().or(z.literal('')),
   phone: z.string().max(40).nullable().optional(),
   siret: z.string().max(20).nullable().optional(),
   // SIREN (9 chiffres) — racine entreprise, exigé par certains formats.
@@ -20,15 +23,6 @@ export const customerInputSchema = z.object({
   public_service_code: z.string().max(60).nullable().optional(),
   commitment_number: z.string().max(60).nullable().optional(),
   address: z.object({
-    line1: z.string().max(200).optional(),
-    line2: z.string().max(200).optional(),
-    zip: z.string().max(20).optional(),
-    city: z.string().max(120).optional(),
-    country: z.string().max(60).optional(),
-  }).optional(),
-  // Adresse d'envoi des factures, si différente de l'adresse de contact
-  // ci-dessus (vide = pas de différence, voir lib/services/customer-address.ts).
-  billing_address: z.object({
     line1: z.string().max(200).optional(),
     line2: z.string().max(200).optional(),
     zip: z.string().max(20).optional(),

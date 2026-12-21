@@ -10,9 +10,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   if ('response' in g) return g.response;
 
   const cust = await query(
-    `SELECT id, type, first_name, last_name, company_name, email, phone,
+    `SELECT id, type, first_name, last_name, company_name, email, billing_email, phone,
             siret, siren, vat_number, public_service_code, commitment_number,
-            address, billing_address, consent_email, consent_sms,
+            address, consent_email, consent_sms,
             internal_notes, loyalty_code, default_discount_pct, loyalty_enabled,
             payment_terms, billing_frequency, created_at, archived_at
        FROM customers WHERE id = $1 AND organization_id = $2`,
@@ -65,12 +65,13 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const c = parsed.data;
 
   const email = c.email && c.email.length > 0 ? c.email : null;
+  const billingEmail = c.billing_email && c.billing_email.length > 0 ? c.billing_email : null;
   const res = await query(
     `UPDATE customers SET
        type = $3, first_name = initcap($4), last_name = initcap($5), company_name = $6,
-       email = $7, phone = $8, siret = $9, siren = $10, vat_number = $11,
-       public_service_code = $12, commitment_number = $13,
-       address = $14, billing_address = $15, consent_email = $16, consent_sms = $17,
+       email = $7, billing_email = $8, phone = $9, siret = $10, siren = $11, vat_number = $12,
+       public_service_code = $13, commitment_number = $14,
+       address = $15, consent_email = $16, consent_sms = $17,
        internal_notes = $18, loyalty_code = $19,
        default_discount_pct = $20, loyalty_enabled = $21,
        payment_terms = $22, billing_frequency = $23,
@@ -79,10 +80,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     [
       params.id, g.user.organizationId, c.type,
       c.first_name ?? null, c.last_name ?? null, c.company_name ?? null,
-      email, c.phone ?? null, c.siret ?? null, c.siren ?? null, c.vat_number ?? null,
+      email, billingEmail, c.phone ?? null, c.siret ?? null, c.siren ?? null, c.vat_number ?? null,
       c.public_service_code ?? null, c.commitment_number ?? null,
       JSON.stringify(c.address ?? {}),
-      JSON.stringify(c.billing_address ?? {}),
       c.consent_email ?? false, c.consent_sms ?? false,
       c.internal_notes ?? null, c.loyalty_code ?? null,
       c.default_discount_pct ?? null, c.loyalty_enabled ?? true,

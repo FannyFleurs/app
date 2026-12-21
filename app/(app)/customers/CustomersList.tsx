@@ -57,11 +57,11 @@ interface CustomerDetail {
   customer: {
     id: string; type: string;
     first_name: string | null; last_name: string | null; company_name: string | null;
-    email: string | null; phone: string | null; siret: string | null; siren: string | null;
+    email: string | null; billing_email: string | null;
+    phone: string | null; siret: string | null; siren: string | null;
     vat_number: string | null;
     public_service_code: string | null; commitment_number: string | null;
     address: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
-    billing_address: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
     consent_email: boolean; consent_sms: boolean;
     internal_notes: string | null; loyalty_code: string | null;
     created_at: string;
@@ -716,6 +716,7 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
             <dl className="grid grid-cols-2 gap-3 text-sm">
               <Item label="Type" value={TYPE_LABEL[c.type] ?? c.type} />
               <Item label="Email" value={c.email ?? '—'} />
+              <Item label="Email de facturation" value={c.billing_email ?? 'Identique à l\u2019email de contact'} />
               <Item label="Téléphone" value={formatPhone(c.phone)} />
               <Item label="Code fidélité" value={c.loyalty_code ?? '—'} />
               {c.type !== 'particulier' && (
@@ -740,16 +741,6 @@ function CustomerDetailContent({ tab, onTabChange, detail, allStores, canWrite, 
               {c.address?.line2 && <div>{c.address.line2}</div>}
               <div>{[c.address?.zip, c.address?.city].filter(Boolean).join(' ') || ''}</div>
             </div>
-            <h3 className="font-semibold mt-5 mb-3">Adresse d&apos;envoi (factures)</h3>
-            {c.billing_address?.line1 ? (
-              <div className="text-sm space-y-0.5">
-                <div>{c.billing_address.line1}</div>
-                {c.billing_address.line2 && <div>{c.billing_address.line2}</div>}
-                <div>{[c.billing_address.zip, c.billing_address.city].filter(Boolean).join(' ') || ''}</div>
-              </div>
-            ) : (
-              <p className="text-sm text-ink-soft">Identique à l&apos;adresse de contact.</p>
-            )}
             <h3 className="font-semibold mt-5 mb-2">RGPD</h3>
             <div className="flex gap-2">
               <Badge tone={c.consent_email ? 'success' : 'neutral'}>

@@ -34,10 +34,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const inv = await query<{
     id: string; number: string | null; customer_id: string | null; status: string;
     store_id: string | null; issue_date: string | null; sent_at: string | null;
-    customer_email: string | null;
+    customer_email: string | null; customer_billing_email: string | null;
   }>(
     `SELECT i.id, i.number, i.customer_id, i.status, i.store_id,
-            i.issue_date::text, i.sent_at::text, c.email AS customer_email
+            i.issue_date::text, i.sent_at::text,
+            c.email AS customer_email, c.billing_email AS customer_billing_email
        FROM invoices i
        LEFT JOIN customers c ON c.id = i.customer_id
       WHERE i.id = $1 AND i.organization_id = $2`,
@@ -49,7 +50,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return jsonError('NOT_REMINDABLE', 409, { message: 'Cette facture n\'est plus en attente de règlement.' });
   }
 
+  // L'email saisi explicitement prime, sinon l'email de facturation du
+  // client (s'il diffère de son email de contact), sinon son email de contact.
   const targetEmail = parsed.data.email?.trim().toLowerCase()
+    ?? invoice.customer_billing_email?.toLowerCase()
     ?? invoice.customer_email?.toLowerCase()
     ?? null;
   if (!targetEmail) return jsonError('NO_EMAIL', 400, { message: 'Aucune adresse email pour ce client.' });

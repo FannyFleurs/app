@@ -76,11 +76,12 @@ export async function POST(req: Request) {
 
   try {
   const email = c.email && c.email.length > 0 ? c.email : null;
+  const billingEmail = c.billing_email && c.billing_email.length > 0 ? c.billing_email : null;
   const ins = await query<{ id: string }>(
     `INSERT INTO customers
        (organization_id, type, first_name, last_name, company_name,
-        email, phone, siret, siren, vat_number,
-        public_service_code, commitment_number, address, billing_address,
+        email, billing_email, phone, siret, siren, vat_number,
+        public_service_code, commitment_number, address,
         consent_email, consent_sms, internal_notes, loyalty_code,
         default_discount_pct, loyalty_enabled, payment_terms, billing_frequency,
         created_by, updated_by)
@@ -89,10 +90,9 @@ export async function POST(req: Request) {
     [
       g.user.organizationId, c.type,
       c.first_name ?? null, c.last_name ?? null, c.company_name ?? null,
-      email, c.phone ?? null, c.siret ?? null, c.siren ?? null, c.vat_number ?? null,
+      email, billingEmail, c.phone ?? null, c.siret ?? null, c.siren ?? null, c.vat_number ?? null,
       c.public_service_code ?? null, c.commitment_number ?? null,
       JSON.stringify(c.address ?? {}),
-      JSON.stringify(c.billing_address ?? {}),
       c.consent_email ?? false, c.consent_sms ?? false,
       c.internal_notes ?? null, c.loyalty_code ?? null,
       c.default_discount_pct ?? null, c.loyalty_enabled ?? true,

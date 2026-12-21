@@ -3,7 +3,6 @@ import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { jsonError } from '@/lib/validation/api';
 import { renderCreditNotePdf, type CreditNotePdfData } from '@/lib/services/credit-note-pdf';
-import { effectiveSendAddress } from '@/lib/services/customer-address';
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   const g = await requirePermission('pos.use');
@@ -21,7 +20,6 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     customer_siret: string | null;
     customer_vat: string | null;
     customer_address: { line1?: string; zip?: string; city?: string } | null;
-    customer_billing_address: { line1?: string; zip?: string; city?: string } | null;
   }>(
     `SELECT cn.id, cn.number, cn.amount::text, cn.reason, cn.status,
             cn.fiscal_hash, cn.created_at,
@@ -31,8 +29,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             o.name AS org_name, o.legal_name AS org_legal, o.siret AS org_siret,
             o.vat_number AS org_vat, o.address AS org_address,
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
-            c.siret AS customer_siret, c.vat_number AS customer_vat, c.address AS customer_address,
-            c.billing_address AS customer_billing_address
+            c.siret AS customer_siret, c.vat_number AS customer_vat, c.address AS customer_address
        FROM credit_notes cn
        JOIN organizations o ON o.id = cn.organization_id
        LEFT JOIN sales s ON s.id = cn.sale_id
@@ -88,7 +85,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       name: r.customer_display,
       siret: r.customer_siret,
       vat_number: r.customer_vat,
-      address: effectiveSendAddress(r.customer_address, r.customer_billing_address),
+      address: r.customer_address,
     } : null,
   );
 

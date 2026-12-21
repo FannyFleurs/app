@@ -24,7 +24,7 @@ export async function buildInvoicePdf(invoiceId: string, organizationId: string)
     org_address: { line1?: string; zip?: string; city?: string } | null;
     org_contact: { email?: string; phone?: string } | null;
     customer_display: string | null; customer_siret: string | null; customer_vat: string | null;
-    customer_email: string | null; customer_phone: string | null;
+    customer_email: string | null; customer_billing_email: string | null; customer_phone: string | null;
     customer_address: { line1?: string; line2?: string; zip?: string; city?: string } | null;
     customer_service_code: string | null;
   }>(
@@ -38,7 +38,8 @@ export async function buildInvoicePdf(invoiceId: string, organizationId: string)
             o.address AS org_address, o.contact AS org_contact,
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
             c.siret AS customer_siret, c.vat_number AS customer_vat,
-            c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address,
+            c.email AS customer_email, c.billing_email AS customer_billing_email,
+            c.phone AS customer_phone, c.address AS customer_address,
             c.public_service_code AS customer_service_code
        FROM invoices i
        JOIN organizations o ON o.id = i.organization_id
@@ -74,7 +75,9 @@ export async function buildInvoicePdf(invoiceId: string, organizationId: string)
       public_service_code: r.customer_service_code },
   );
   return {
-    buffer, number: r.number, customer_email: r.customer_email, customer_name: r.customer_display,
+    buffer, number: r.number,
+    customer_email: r.customer_billing_email ?? r.customer_email,
+    customer_name: r.customer_display,
     emitter_name: emitter.name,
   };
 }
