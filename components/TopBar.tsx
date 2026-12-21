@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SIDEBAR_ITEMS, type SidebarItem } from './Sidebar';
 import type { Role, Permission } from '@/lib/auth/rbac';
 import { HEADER_TABS_DEFAULT, HEADER_TABS_MAX } from '@/lib/settings/pos-ui';
@@ -99,6 +99,10 @@ export default function TopBar({
           <img src={brand.logo_url} alt={brand.brand_name || 'Logo'} className="h-11 w-auto max-w-[180px] object-contain" />
         )}
       </Link>
+
+      {/* Date + heure, uniquement sur l'écran de caisse (comme le CA du jour
+          ci-dessous) : un repère utile au comptoir, sans intérêt ailleurs. */}
+      {path === '/caisse' && <HeaderClock />}
 
       {/* Onglets — masqués sur mobile, alignés à gauche sur ≥ md (justify-start
           évite que la première tuile glisse sous le logo quand la liste est
@@ -260,4 +264,28 @@ function SubscriptionChip({ subscription }: { subscription: TopBarSubscription }
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Date + heure courantes, rafraîchies chaque minute. `now` démarre à `null`
+ * et n'est posé qu'après le montage (useEffect) : la date/heure dépend du
+ * fuseau du navigateur, un rendu serveur afficherait une valeur différente
+ * de celle du client et casserait l'hydratation.
+ */
+function HeaderClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  if (!now) return null;
+  const date = capitalize(now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }));
+  const time = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="hidden sm:flex flex-col justify-center leading-tight pr-4 mr-1 border-r border-border shrink-0">
+      <span className="text-xs font-medium text-ink whitespace-nowrap">{date}</span>
+      <span className="text-sm font-semibold text-ink tabular-nums">{time}</span>
+    </div>
+  );
 }
