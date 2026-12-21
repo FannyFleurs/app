@@ -7,6 +7,7 @@ import {
   mergeEInvoicingDefaults,
   type EInvoicingSettings,
 } from '@/lib/settings/einvoicing';
+import { effectiveSendAddress } from '@/lib/services/customer-address';
 
 /**
  * GET /api/invoices/[id]/e-invoice
@@ -42,6 +43,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     customer_service_code: string | null; customer_commitment: string | null;
     customer_email: string | null; customer_phone: string | null;
     customer_address: { line1?: string; zip?: string; city?: string; country?: string } | null;
+    customer_billing_address: { line1?: string; zip?: string; city?: string; country?: string } | null;
   }>(
     `SELECT i.number, i.invoice_type, i.status,
             i.issue_date, i.service_date, i.due_date,
@@ -56,7 +58,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
             c.vat_number AS customer_vat,
             c.public_service_code AS customer_service_code,
             c.commitment_number AS customer_commitment,
-            c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address
+            c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address,
+            c.billing_address AS customer_billing_address
        FROM invoices i
        JOIN organizations o ON o.id = i.organization_id
        LEFT JOIN customers c ON c.id = i.customer_id
@@ -120,7 +123,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       // Chorus Pro (secteur public)
       public_service_code: r.customer_service_code,
       commitment_number: r.customer_commitment,
-      address: r.customer_address ?? {},
+      address: effectiveSendAddress(r.customer_address, r.customer_billing_address) ?? {},
       email: r.customer_email,
       phone: r.customer_phone,
     },

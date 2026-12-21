@@ -6,6 +6,7 @@ import { formatEUR } from '@/lib/services/money';
 import PageHeader from '@/components/PageHeader';
 import Badge from '@/components/Badge';
 import InvoiceActions from './InvoiceActions';
+import { effectiveSendAddress } from '@/lib/services/customer-address';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     customer_id: string;
     customer_display: string | null; customer_email: string | null;
     customer_address: { line1?: string; zip?: string; city?: string } | null;
+    customer_billing_address: { line1?: string; zip?: string; city?: string } | null;
     customer_siret: string | null; customer_vat: string | null;
     org_name: string; org_legal: string; org_siret: string | null; org_vat: string | null;
     org_address: { line1?: string; zip?: string; city?: string } | null;
@@ -41,6 +43,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             i.payment_terms, i.legal_mentions, i.notes, i.fiscal_hash, c.id AS customer_id,
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
             c.email AS customer_email, c.address AS customer_address,
+            c.billing_address AS customer_billing_address,
             c.siret AS customer_siret, c.vat_number AS customer_vat,
             o.name AS org_name, o.legal_name AS org_legal, o.siret AS org_siret,
             o.vat_number AS org_vat, o.address AS org_address
@@ -52,6 +55,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   );
   if (inv.rowCount === 0) notFound();
   const i = inv.rows[0]!;
+  const customerSendAddress = effectiveSendAddress(i.customer_address, i.customer_billing_address);
 
   const lines = await query<{
     label: string; quantity: string; unit_price_ht: string;
@@ -101,8 +105,8 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             {i.customer_display ?? 'Client'}
           </Link>
           {i.customer_email && <div className="text-sm text-ink-soft">{i.customer_email}</div>}
-          <div className="text-sm mt-2">{i.customer_address?.line1}</div>
-          <div className="text-sm">{[i.customer_address?.zip, i.customer_address?.city].filter(Boolean).join(' ')}</div>
+          <div className="text-sm mt-2">{customerSendAddress?.line1}</div>
+          <div className="text-sm">{[customerSendAddress?.zip, customerSendAddress?.city].filter(Boolean).join(' ')}</div>
           <div className="text-xs text-ink-soft mt-2">
             {i.customer_siret && <>SIRET {i.customer_siret}<br /></>}
             {i.customer_vat && <>TVA {i.customer_vat}</>}

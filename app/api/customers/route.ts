@@ -80,11 +80,11 @@ export async function POST(req: Request) {
     `INSERT INTO customers
        (organization_id, type, first_name, last_name, company_name,
         email, phone, siret, siren, vat_number,
-        public_service_code, commitment_number, address,
+        public_service_code, commitment_number, address, billing_address,
         consent_email, consent_sms, internal_notes, loyalty_code,
         default_discount_pct, loyalty_enabled, payment_terms, billing_frequency,
         created_by, updated_by)
-     VALUES ($1,$2,initcap($3),initcap($4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22)
+     VALUES ($1,$2,initcap($3),initcap($4),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$23)
      RETURNING id`,
     [
       g.user.organizationId, c.type,
@@ -92,6 +92,7 @@ export async function POST(req: Request) {
       email, c.phone ?? null, c.siret ?? null, c.siren ?? null, c.vat_number ?? null,
       c.public_service_code ?? null, c.commitment_number ?? null,
       JSON.stringify(c.address ?? {}),
+      JSON.stringify(c.billing_address ?? {}),
       c.consent_email ?? false, c.consent_sms ?? false,
       c.internal_notes ?? null, c.loyalty_code ?? null,
       c.default_discount_pct ?? null, c.loyalty_enabled ?? true,

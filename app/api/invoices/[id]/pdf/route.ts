@@ -3,6 +3,7 @@ import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { jsonError } from '@/lib/validation/api';
 import { renderInvoicePdf, buildInvoiceEmitter, type InvoicePdfData } from '@/lib/services/invoice-pdf';
+import { effectiveSendAddress } from '@/lib/services/customer-address';
 import { loadInvoiceGroups } from '@/lib/services/invoice-lines';
 import { loadInvoiceSettings } from '@/lib/settings/invoice-server';
 import { loadReceiptSettings } from '@/lib/settings/receipt-server';
@@ -30,6 +31,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     customer_email: string | null;
     customer_phone: string | null;
     customer_address: { line1?: string; line2?: string; zip?: string; city?: string } | null;
+    customer_billing_address: { line1?: string; line2?: string; zip?: string; city?: string } | null;
     customer_service_code: string | null;
   }>(
     `SELECT i.number, i.invoice_type, i.status,
@@ -43,6 +45,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
             c.siret AS customer_siret, c.vat_number AS customer_vat,
             c.email AS customer_email, c.phone AS customer_phone, c.address AS customer_address,
+            c.billing_address AS customer_billing_address,
             c.public_service_code AS customer_service_code
        FROM invoices i
        JOIN organizations o ON o.id = i.organization_id
@@ -91,7 +94,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       name: r.customer_display ?? 'Client',
       siret: r.customer_siret,
       vat_number: r.customer_vat,
-      address: r.customer_address,
+      address: effectiveSendAddress(r.customer_address, r.customer_billing_address),
       email: r.customer_email,
       phone: r.customer_phone,
       public_service_code: r.customer_service_code,

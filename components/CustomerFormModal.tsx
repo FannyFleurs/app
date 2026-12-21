@@ -17,6 +17,7 @@ export interface CustomerLike {
   public_service_code?: string | null;
   commitment_number?: string | null;
   address?: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
+  billing_address?: { line1?: string; line2?: string; zip?: string; city?: string; country?: string } | null;
   consent_email?: boolean;
   consent_sms?: boolean;
   internal_notes?: string | null;
@@ -72,6 +73,14 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
   const [line2, setLine2] = useState(customer?.address?.line2 ?? '');
   const [zip, setZip] = useState(customer?.address?.zip ?? '');
   const [city, setCity] = useState(customer?.address?.city ?? '');
+  // Adresse d'envoi des factures : par défaut identique à l'adresse de
+  // contact (billing_address vide) — décochée seulement si une adresse
+  // d'envoi distincte est déjà enregistrée.
+  const [sameBillingAddress, setSameBillingAddress] = useState(!customer?.billing_address?.line1?.trim());
+  const [billingLine1, setBillingLine1] = useState(customer?.billing_address?.line1 ?? '');
+  const [billingLine2, setBillingLine2] = useState(customer?.billing_address?.line2 ?? '');
+  const [billingZip, setBillingZip] = useState(customer?.billing_address?.zip ?? '');
+  const [billingCity, setBillingCity] = useState(customer?.billing_address?.city ?? '');
   const [consentEmail, setConsentEmail] = useState(customer?.consent_email ?? false);
   const [consentSms, setConsentSms] = useState(customer?.consent_sms ?? false);
   const [notes, setNotes] = useState(customer?.internal_notes ?? '');
@@ -164,6 +173,9 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
       public_service_code: serviceCode.trim() || null,
       commitment_number: commitmentNumber.trim() || null,
       address: { line1: line1.trim(), line2: line2.trim(), zip: zip.trim(), city: city.trim(), country: 'FR' },
+      billing_address: sameBillingAddress
+        ? {}
+        : { line1: billingLine1.trim(), line2: billingLine2.trim(), zip: billingZip.trim(), city: billingCity.trim(), country: 'FR' },
       consent_email: consentEmail,
       consent_sms: consentSms,
       internal_notes: notes.trim() || null,
@@ -348,6 +360,39 @@ export default function CustomerFormModal({ customer, onClose, onSaved, localOnl
           <Field label="Ville">
             <input className="input" value={city} onChange={(e) => setCity(e.target.value)} />
           </Field>
+
+          <Field label="Adresse d'envoi (factures)" full>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={sameBillingAddress}
+                onChange={(e) => setSameBillingAddress(e.target.checked)}
+              />
+              Identique à l&apos;adresse de contact
+            </label>
+            <p className="mt-1 text-xs text-ink-soft">
+              Décochez si les factures doivent être envoyées à une autre adresse
+              (service comptable, siège social…).
+            </p>
+          </Field>
+          {!sameBillingAddress && (
+            <>
+              <Field label="Adresse d'envoi" full>
+                <input className="input" value={billingLine1} onChange={(e) => setBillingLine1(e.target.value)}
+                       placeholder="N°, rue" />
+              </Field>
+              <Field label="Complément d'adresse (optionnel)" full>
+                <input className="input" value={billingLine2} onChange={(e) => setBillingLine2(e.target.value)}
+                       placeholder="Bâtiment, étage, lieu-dit…" />
+              </Field>
+              <Field label="Code postal">
+                <input className="input" value={billingZip} onChange={(e) => setBillingZip(e.target.value)} />
+              </Field>
+              <Field label="Ville">
+                <input className="input" value={billingCity} onChange={(e) => setBillingCity(e.target.value)} />
+              </Field>
+            </>
+          )}
 
           <Field label="N° carte de fidélité (optionnel)" full>
             <input

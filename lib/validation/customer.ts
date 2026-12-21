@@ -26,6 +26,15 @@ export const customerInputSchema = z.object({
     city: z.string().max(120).optional(),
     country: z.string().max(60).optional(),
   }).optional(),
+  // Adresse d'envoi des factures, si différente de l'adresse de contact
+  // ci-dessus (vide = pas de différence, voir lib/services/customer-address.ts).
+  billing_address: z.object({
+    line1: z.string().max(200).optional(),
+    line2: z.string().max(200).optional(),
+    zip: z.string().max(20).optional(),
+    city: z.string().max(120).optional(),
+    country: z.string().max(60).optional(),
+  }).optional(),
   consent_email: z.boolean().optional(),
   consent_sms: z.boolean().optional(),
   internal_notes: z.string().max(2000).nullable().optional(),
