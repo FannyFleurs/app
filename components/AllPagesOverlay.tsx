@@ -67,6 +67,17 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
   }
 
   void role; // gardé dans la signature pour compat future
+
+  // Menu mobile plus condensé, UNIQUEMENT en back-office (la caisse garde
+  // exactement ses tailles actuelles) : le BO liste beaucoup plus d'entrées
+  // (une vingtaine, groupées) qu'un téléphone tenu d'une main ne peut en
+  // montrer sans défiler longuement.
+  const rowPadding = backOffice ? 'px-3 py-2.5' : 'px-3.5 py-3.5';
+  const rowIconSize = backOffice ? 'h-8 w-8' : 'h-9 w-9';
+  const rowIconPx = backOffice ? 17 : 19;
+  const sectionGap = backOffice ? 'space-y-3.5' : 'space-y-6';
+  const sectionHeaderPad = backOffice ? 'pb-1' : 'pb-2';
+
   const visible = SIDEBAR_ITEMS
     .filter((i) => backOffice || !i.boOnly)
     .filter((i) => !backOffice || !i.appOnly)
@@ -118,8 +129,8 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
       {/* Fond gris sur mobile : ce sont les cartes blanches qui portent les
           entrées, et il faut qu'elles se détachent. Sur grand écran la grille
           de tuiles reste sur fond blanc, comme avant. */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-10 py-6 sm:py-10 bg-bg sm:bg-white">
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Toutes les pages</h1>
+      <div className={`flex-1 overflow-y-auto px-4 sm:px-10 bg-bg sm:bg-white ${backOffice ? 'py-4 sm:py-10' : 'py-6 sm:py-10'}`}>
+        <h1 className={`font-semibold tracking-tight text-ink sm:text-3xl ${backOffice ? 'text-xl' : 'text-2xl'}`}>Toutes les pages</h1>
         <p className="mt-1 text-sm text-ink-soft">
           Sélectionnez une section. Échap ou ✕ pour revenir.
         </p>
@@ -127,23 +138,23 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
         {/* MOBILE — liste groupée : sur un téléphone tenu d'une main, une
             grille de vignettes carrées oblige à viser ; une ligne pleine
             largeur se lit et se touche sans effort. */}
-        <div className="mt-5 space-y-6 sm:hidden">
+        <div className={`mt-5 sm:hidden ${sectionGap}`}>
           {GROUP_ORDER.map((group) => {
             const items = visible.filter((i) => i.group === group);
             if (items.length === 0) return null;
             return (
               <section key={group}>
-                <h2 className="px-1 pb-2 text-sm font-medium text-accent-deep">{group}</h2>
+                <h2 className={`px-1 text-sm font-medium text-accent-deep ${sectionHeaderPad}`}>{group}</h2>
                 <div className="rounded-2xl bg-white border border-border overflow-hidden divide-y divide-border/70">
                   {items.map((item) => (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={onClose}
-                      className="flex items-center gap-3 px-3.5 py-3.5 active:bg-gray-50"
+                      className={`flex items-center gap-3 active:bg-gray-50 ${rowPadding}`}
                     >
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-deep">
-                        <Icon name={item.icon} size={19} />
+                      <span className={`grid shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-deep ${rowIconSize}`}>
+                        <Icon name={item.icon} size={rowIconPx} />
                       </span>
                       <span className="flex-1 min-w-0 font-medium text-ink truncate">{item.label}</span>
                       <Chevron />
@@ -155,16 +166,16 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
           })}
 
           <section>
-            <h2 className="px-1 pb-2 text-sm font-medium text-accent-deep">Outils</h2>
+            <h2 className={`px-1 text-sm font-medium text-accent-deep ${sectionHeaderPad}`}>Outils</h2>
             <div className="rounded-2xl bg-white border border-border overflow-hidden divide-y divide-border/70">
               <button
                 onClick={toggleSchool}
-                className="w-full flex items-center gap-3 px-3.5 py-3.5 text-left active:bg-gray-50"
+                className={`w-full flex items-center gap-3 text-left active:bg-gray-50 ${rowPadding}`}
               >
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                <span className={`grid shrink-0 place-items-center rounded-xl ${rowIconSize} ${
                   schoolActive ? 'bg-warning text-white' : 'bg-accent-soft text-accent-deep'
                 }`}>
-                  <Icon name="sparkle" size={19} />
+                  <Icon name="sparkle" size={rowIconPx} />
                 </span>
                 <span className="flex-1 min-w-0 font-medium text-ink truncate">
                   Mode école{schoolActive ? ' · actif' : ''}
@@ -174,10 +185,10 @@ export default function AllPagesOverlay({ role, hiddenPaths, permissions, backOf
               {canRoam && (
                 <button
                   onClick={changeStore}
-                  className="w-full flex items-center gap-3 px-3.5 py-3.5 text-left active:bg-gray-50"
+                  className={`w-full flex items-center gap-3 text-left active:bg-gray-50 ${rowPadding}`}
                 >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-deep">
-                    <Icon name="transfer" size={19} />
+                  <span className={`grid shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-deep ${rowIconSize}`}>
+                    <Icon name="transfer" size={rowIconPx} />
                   </span>
                   <span className="flex-1 min-w-0 font-medium text-ink truncate">
                     Changer de boutique
