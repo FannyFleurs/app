@@ -24,7 +24,13 @@ export default function BoMobileHeader() {
   const title = overrideTitle ?? defaultTitle;
 
   return (
-    <header className="sticky top-0 z-40 shrink-0 flex items-center gap-2.5 h-14 px-3 bg-white border-b border-border">
+    // Mêmes tons que la sidebar BO desktop (--brand-primary-deep, jamais
+    // neutralisé par le mode BO contrairement à --primary*) — évite le ton
+    // sur ton d'un en-tête blanc.
+    <header
+      className="sticky top-0 z-40 shrink-0 flex items-center gap-2.5 h-14 px-3 text-white"
+      style={{ backgroundColor: 'var(--brand-primary-deep)' }}
+    >
       <Link href="/dashboard" className="shrink-0" title="Back-office">
         {(brand.bo_logo_url || brand.logo_url) && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -35,7 +41,7 @@ export default function BoMobileHeader() {
           />
         )}
       </Link>
-      <h1 className="flex-1 min-w-0 truncate text-base font-semibold text-ink">{title}</h1>
+      <h1 className="flex-1 min-w-0 truncate text-base font-semibold text-white">{title}</h1>
     </header>
   );
 }
