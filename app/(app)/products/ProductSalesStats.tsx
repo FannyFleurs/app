@@ -18,8 +18,8 @@ function fmtQty(v: number): string {
 }
 
 /**
- * Bloc « Ventes par période » de l'onglet Stock de la fiche produit, sous la
- * quantité en stock (ProductStock.tsx) : quantité vendue par semaine (8
+ * Bloc « Ventes » de la fiche produit (onglet Détails, sous la tuile Stock —
+ * ProductStockTile.tsx, même style de carte) : quantité vendue par semaine (8
  * dernières) et par mois (6 derniers) — aide à anticiper le réassort.
  * Même source/isolation boutique que /api/products/[id]/history.
  */
@@ -44,20 +44,19 @@ export default function ProductSalesStats({ productId }: { productId: string }) 
     return () => { cancelled = true; };
   }, [productId]);
 
-  if (loading) return <p className="text-sm text-ink-soft py-4">Chargement des ventes…</p>;
-
   const rows = view === 'week' ? weekly : monthly;
   const max = Math.max(1, ...rows.map((r) => r.quantity));
   const empty = rows.every((r) => r.quantity === 0);
 
   return (
-    <div className="space-y-2 py-1">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-xs uppercase tracking-wide text-ink-soft font-semibold">Ventes par période</div>
+    <section className="rounded-xl border border-border bg-white p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold text-ink">Ventes</h3>
         <div className="flex gap-1">
           {(['week', 'month'] as const).map((v) => (
             <button
               key={v}
+              type="button"
               onClick={() => setView(v)}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                 view === v ? 'bg-accent-soft text-accent-deep' : 'text-ink-soft hover:bg-gray-50'
@@ -69,12 +68,14 @@ export default function ProductSalesStats({ productId }: { productId: string }) 
         </div>
       </div>
 
-      {empty ? (
-        <p className="text-sm text-ink-soft py-2">
+      {loading ? (
+        <p className="mt-1 text-sm text-ink-soft">Chargement…</p>
+      ) : empty ? (
+        <p className="mt-1 text-sm text-ink-soft">
           Aucune vente sur {view === 'week' ? 'les 8 dernières semaines' : 'les 6 derniers mois'}.
         </p>
       ) : (
-        <div className="space-y-1.5">
+        <div className="mt-3 space-y-1.5">
           {rows.map((r) => (
             <div key={r.period_start} className="flex items-center gap-2 text-sm">
               <span className="w-28 shrink-0 text-ink-soft">
@@ -91,6 +92,6 @@ export default function ProductSalesStats({ productId }: { productId: string }) 
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

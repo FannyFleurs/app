@@ -487,10 +487,7 @@ export default function ProductFormModal({
         {tab === 'history' && product ? (
           <ProductHistory productId={product.id} />
         ) : tab === 'stock' && product ? (
-          <div className="divide-y divide-border">
-            <ProductStock productId={product.id} storeId={posteStoreOverride ?? undefined} />
-            <ProductSalesStats productId={product.id} />
-          </div>
+          <ProductStock productId={product.id} storeId={posteStoreOverride ?? undefined} />
         ) : tab === 'movement' && product ? (
           <ProductMovement
             productId={product.id}
@@ -1073,6 +1070,11 @@ export default function ProductFormModal({
                 storeId={posteStoreOverride ?? undefined}
                 onOpenMovement={() => setTab('movement')}
               />
+            )}
+
+            {/* VENTES — quantité vendue par semaine/mois, sous la tuile Stock. */}
+            {product && !duplicateMode && (
+              <ProductSalesStats productId={product.id} />
             )}
 
             {/* PHOTO */}
