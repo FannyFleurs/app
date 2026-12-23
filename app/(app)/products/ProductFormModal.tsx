@@ -7,6 +7,7 @@ import { round2 } from '@/lib/services/money';
 import { getOrCreateDeviceId } from '@/lib/device';
 import ProductHistory from './ProductHistory';
 import ProductStock from './ProductStock';
+import ProductSalesStats from './ProductSalesStats';
 import ProductStockTile from './ProductStockTile';
 import ProductMovement from './ProductMovement';
 import LabelPrintModal from './LabelPrintModal';
@@ -486,7 +487,10 @@ export default function ProductFormModal({
         {tab === 'history' && product ? (
           <ProductHistory productId={product.id} />
         ) : tab === 'stock' && product ? (
-          <ProductStock productId={product.id} storeId={posteStoreOverride ?? undefined} />
+          <div className="divide-y divide-border">
+            <ProductStock productId={product.id} storeId={posteStoreOverride ?? undefined} />
+            <ProductSalesStats productId={product.id} />
+          </div>
         ) : tab === 'movement' && product ? (
           <ProductMovement
             productId={product.id}
