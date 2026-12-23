@@ -4,9 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { query, pool } from '@/lib/db/client';
 
 /**
- * Demande utilisateur : sur la fiche article, sous le bloc Stock, un nouveau
- * bloc affiche la quantité vendue par période (semaine et mois) — aide à
- * anticiper le réassort. Nouvelle route /api/products/[id]/sales-stats.
+ * Demande utilisateur : sur la fiche article, une tuile « Ventes » (onglet
+ * Détails, sous la tuile Stock) affiche la quantité vendue sur la SEMAINE EN
+ * COURS et le MOIS EN COURS — aide à anticiper le réassort. Nouvelle route
+ * /api/products/[id]/sales-stats.
+ *
+ * (Une première version affichait un historique de 8 semaines/6 mois avec
+ * bascule Semaine/Mois ; demande ensuite simplifiée à ces deux seuls
+ * compteurs « en cours », cohérent avec la tuile Stock (un seul chiffre).)
  *
  * Intégration contre une VRAIE base Postgres.
  */
@@ -85,26 +90,28 @@ describe.skipIf(!hasDb)('/api/products/[id]/sales-stats — quantité vendue par
     );
   }
 
-  it('agrège la quantité vendue par semaine (8 périodes, zéro inclus) et par mois (6 périodes)', async () => {
+  it('agrège la quantité vendue de la semaine en cours et du mois en cours', async () => {
     const now = new Date();
     await makeSale(3, now.toISOString());
     await makeSale(2, now.toISOString());
 
     const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
     expect(res.status).toBe(200);
-    const body = await res.json() as {
-      weekly: { period_start: string; quantity: number }[];
-      monthly: { period_start: string; quantity: number }[];
-    };
-    expect(body.weekly).toHaveLength(8);
-    expect(body.monthly).toHaveLength(6);
+    const body = await res.json() as { week: number; month: number };
+    expect(body.week).toBe(5);
+    expect(body.month).toBe(5);
+  });
 
-    // La période la plus récente (aujourd'hui) contient les 5 unités vendues.
-    expect(body.weekly[0]!.quantity).toBe(5);
-    expect(body.monthly[0]!.quantity).toBe(5);
+  it("une vente d'il y a plus de 40 jours n'entre ni dans la semaine ni dans le mois en cours", async () => {
+    const old = new Date();
+    old.setDate(old.getDate() - 60);
+    await makeSale(7, old.toISOString());
 
-    // Les autres périodes sont bien à 0 (pas omises), pas de trou silencieux.
-    expect(body.weekly.slice(1).every((p) => p.quantity === 0)).toBe(true);
+    const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
+    const body = await res.json() as { week: number; month: number };
+    // Toujours 5 (de la vente « en cours » du test précédent), jamais +7.
+    expect(body.week).toBe(5);
+    expect(body.month).toBe(5);
   });
 
   it("n'inclut pas les ventes d'un AUTRE produit", async () => {
@@ -131,8 +138,8 @@ describe.skipIf(!hasDb)('/api/products/[id]/sales-stats — quantité vendue par
     );
 
     const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
-    const body = await res.json() as { weekly: { quantity: number }[] };
-    // Toujours 5 (de la vente du test précédent), jamais 99 ni 104.
-    expect(body.weekly[0]!.quantity).toBe(5);
+    const body = await res.json() as { week: number };
+    // Toujours 5 (des ventes des tests précédents), jamais 99 ni 104.
+    expect(body.week).toBe(5);
   });
 });

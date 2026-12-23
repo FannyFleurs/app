@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import ProductFormModal from '@/app/(app)/products/ProductFormModal';
 
 /**
@@ -79,9 +79,15 @@ describe('Fiche produit — tuile Stock (onglet Détails)', () => {
         backOffice
       />,
     );
-    const value = await waitFor(() => screen.getByText(/^0/));
+    // « 0 » seul est ambigu depuis l'ajout de la tuile Ventes (juste en
+    // dessous, semaine/mois en cours à 0 par défaut dans ce mock) : on
+    // repart du TITRE de tuile « Stock » (un heading, contrairement à
+    // l'onglet « Stock », un bouton) pour cibler la bonne tuile.
+    const heading = await waitFor(() => screen.getByRole('heading', { name: 'Stock' }));
+    const stockTile = heading.closest('section')!;
+    const value = within(stockTile).getByText(/^0/);
     expect(value.className).toMatch(/text-danger/);
-    expect(value.closest('section')!.className).toMatch(/bg-danger\/10/);
+    expect(stockTile.className).toMatch(/bg-danger\/10/);
   });
 
   it('reste en rouge quand le stock total est négatif', async () => {
