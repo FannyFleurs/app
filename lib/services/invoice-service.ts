@@ -391,6 +391,83 @@ export class InvoiceService {
   }
 
   /**
+   * Annule une facture de PÉRIODE (générée par `createFromAccountSales`,
+   * typiquement la facturation mensuelle) — ex. générée par erreur, pas
+   * encore réglée. Contrairement à `SaleCancelService.cancelSale`, aucune
+   * vente n'est contre-passée : une facture de période ne fait que
+   * REGROUPER des ventes déjà validées (dont le CA est déjà acquis), elle
+   * n'a elle-même aucune incidence CA/stock/fidélité à sa création — sa
+   * simple annulation n'en a donc pas non plus (amountTtcDelta = 0).
+   *
+   * Passe la facture en `cancelled` (jamais supprimée : la numérotation
+   * séquentielle reste intacte — `fn_protect_validated_invoice` l'exige)
+   * et libère les ventes qu'elle regroupait (`account_invoice_id` remis à
+   * NULL) pour qu'elles redeviennent facturables correctement.
+   *
+   * Refusée si la facture n'est pas une facture de période, est déjà
+   * annulée, ou déjà réglée (totalement ou partiellement) — un règlement
+   * déjà enregistré ne doit jamais être laissé « en l'air ».
+   */
+  static async cancelPeriodInvoice(args: {
+    organizationId: string;
+    userId: string;
+    invoiceId: string;
+    reason: string;
+  }): Promise<{ invoice_id: string; number: string | null; released_sale_count: number }> {
+    if (!args.reason.trim()) throw new Error('REASON_REQUIRED');
+
+    return withTransaction(async (client) => {
+      const invRes = await client.query<{
+        id: string; number: string | null; status: string; sale_id: string | null;
+        metadata: { period_invoice?: boolean; sale_ids?: string[] } | null;
+        store_id: string; total_ttc: string;
+      }>(
+        `SELECT id, number, status, sale_id, metadata, store_id, total_ttc
+           FROM invoices WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+        [args.invoiceId, args.organizationId],
+      );
+      if (invRes.rowCount === 0) throw new Error('INVOICE_NOT_FOUND');
+      const inv = invRes.rows[0]!;
+      if (inv.sale_id || !inv.metadata?.period_invoice) throw new Error('NOT_A_PERIOD_INVOICE');
+      if (inv.status === 'cancelled') throw new Error('INVOICE_ALREADY_CANCELLED');
+      if (inv.status === 'paid' || inv.status === 'partially_paid') throw new Error('INVOICE_ALREADY_SETTLED');
+
+      const saleIds = inv.metadata.sale_ids ?? [];
+
+      // Événement fiscal — propre chaînon, n'écrase JAMAIS invoices.fiscal_hash
+      // (le trigger fn_protect_validated_invoice l'interdit une fois posé, et
+      // ce n'est pas souhaitable : ce hash prouve le contenu d'ORIGINE de la
+      // facture, l'annulation est un événement À PART dans fiscal_events).
+      const fiscal = new FiscalCore(client);
+      await fiscal.recordEvent({
+        organizationId: args.organizationId,
+        storeId: inv.store_id,
+        userId: args.userId,
+        eventType: 'INVOICE_CANCELLED',
+        entityType: 'invoice',
+        entityId: inv.id,
+        payload: {
+          invoice_id: inv.id, invoice_number: inv.number,
+          reason: args.reason.trim(), sale_ids: saleIds, total_ttc: Number(inv.total_ttc),
+        },
+        amountTtcDelta: 0,
+      });
+
+      await client.query(`UPDATE invoices SET status = 'cancelled', updated_at = now() WHERE id = $1`, [inv.id]);
+
+      if (saleIds.length > 0) {
+        await client.query(
+          `UPDATE sales SET account_invoice_id = NULL
+            WHERE id = ANY($1::uuid[]) AND organization_id = $2 AND account_invoice_id = $3`,
+          [saleIds, args.organizationId, inv.id],
+        );
+      }
+
+      return { invoice_id: inv.id, number: inv.number, released_sale_count: saleIds.length };
+    });
+  }
+
+  /**
    * Solde une facture « en compte » (Facturation → « Solder la facture ») :
    * passe la facture en `paid` et crédite le solde en compte du client du
    * montant réglé (le solde était négatif car la vente différée l'avait

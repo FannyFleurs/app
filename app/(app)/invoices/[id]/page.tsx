@@ -24,6 +24,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
 
   const inv = await query<{
     id: string; number: string | null; invoice_type: string; status: string;
+    sale_id: string | null; metadata: { period_invoice?: boolean } | null;
     issue_date: string | null; service_date: string | null; due_date: string | null;
     total_ht: string; total_tva: string; total_ttc: string;
     tva_breakdown: { rate: number; base_ht: number; tva: number; ttc: number }[];
@@ -37,7 +38,8 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     org_name: string; org_legal: string; org_siret: string | null; org_vat: string | null;
     org_address: { line1?: string; zip?: string; city?: string } | null;
   }>(
-    `SELECT i.id, i.number, i.invoice_type, i.status, i.issue_date, i.service_date, i.due_date,
+    `SELECT i.id, i.number, i.invoice_type, i.status, i.sale_id, i.metadata,
+            i.issue_date, i.service_date, i.due_date,
             i.total_ht::text, i.total_tva::text, i.total_ttc::text, i.tva_breakdown,
             i.payment_terms, i.legal_mentions, i.notes, i.fiscal_hash, c.id AS customer_id,
             COALESCE(c.company_name, NULLIF(TRIM(CONCAT(c.first_name,' ',c.last_name)), '')) AS customer_display,
@@ -66,6 +68,10 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   );
 
   const s = STATUS[i.status] ?? { label: i.status, tone: 'neutral' as const };
+  // Annulable uniquement : facture de période (pas liée à UNE vente),
+  // ni déjà annulée, ni déjà réglée (voir InvoiceService.cancelPeriodInvoice).
+  const cancellable = !i.sale_id && !!i.metadata?.period_invoice
+    && i.status !== 'cancelled' && i.status !== 'paid' && i.status !== 'partially_paid';
 
   return (
     <div className="p-6 md:p-8 space-y-5">
@@ -81,6 +87,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             invoiceNumber={i.number ?? null}
             customerEmail={i.customer_billing_email ?? i.customer_email}
             customerName={i.customer_display}
+            cancellable={cancellable}
           />
         )}
       />

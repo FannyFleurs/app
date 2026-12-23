@@ -5,6 +5,7 @@ import Link from 'next/link';
 import PageHeader from '@/components/PageHeader';
 import SendInvoiceEmailModal from '@/components/SendInvoiceEmailModal';
 import InvoiceReminderModal from '@/components/InvoiceReminderModal';
+import { confirmThemed, promptThemed, alertThemed } from '@/lib/ui/dialog';
 
 interface CustomerRow {
   id: string;
@@ -32,6 +33,9 @@ interface InvoiceRow {
   sent_at: string | null;
   last_reminder_at: string | null;
   reminder_count: number;
+  /** Facture de période, ni réglée même partiellement : seul cas
+   *  annulable (voir InvoiceService.cancelPeriodInvoice). */
+  cancellable: boolean;
 }
 interface SettledInvoiceRow {
   id: string;
@@ -113,6 +117,9 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
   const [reminding, setReminding] = useState(false);
   const [reminderError, setReminderError] = useState<string | null>(null);
   const [remindedId, setRemindedId] = useState<string | null>(null);
+
+  // Annulation d'une facture de période (ex. générée par erreur).
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   // Tous les clients de cette liste ont un solde négatif (filtre serveur) —
   // leur somme (inversée) est donc le total réellement dû, toutes boutiques
@@ -259,6 +266,38 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
   function openReminder(inv: InvoiceRow) {
     setReminderError(null);
     setReminderFor(inv);
+  }
+
+  // Annule une facture de période (ex. générée par erreur) : motif requis,
+  // puis confirmation explicite (irréversible). Les tickets qu'elle
+  // regroupait redeviennent facturables — voir InvoiceService.cancelPeriodInvoice.
+  async function cancelInvoice(inv: InvoiceRow) {
+    if (!detail) return;
+    const reason = await promptThemed({
+      title: 'Annuler la facture',
+      message: 'Motif de l\'annulation (obligatoire, conservé dans l\'historique) :',
+      placeholder: 'ex. Générée par erreur',
+    });
+    if (!reason || !reason.trim()) return;
+    if (!(await confirmThemed({
+      title: 'Confirmer l\'annulation',
+      message: `Annuler la facture ${inv.number ?? ''} (${eur(inv.total_ttc)}) ? Les tickets qu'elle regroupait redeviendront facturables normalement. Cette action est définitive.`,
+      confirmLabel: 'Annuler la facture',
+      danger: true,
+    }))) return;
+
+    setCancellingId(inv.id); setError(null);
+    const r = await fetch(`/api/invoices/${inv.id}/cancel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+    setCancellingId(null);
+    if (r.ok) {
+      await Promise.all([loadDetail(detail.customer.id), loadCustomers()]);
+    } else {
+      const j = await r.json().catch(() => ({}));
+      await alertThemed({ message: j.message ?? j.error ?? 'Échec de l\'annulation.' });
+    }
   }
 
   function openSettle(inv: InvoiceRow) {
@@ -570,6 +609,15 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                               </button>
                             )}
                           </div>
+                          {i.cancellable && (
+                            <button
+                              className="w-full text-center text-xs text-danger disabled:opacity-50"
+                              disabled={cancellingId === i.id}
+                              onClick={() => void cancelInvoice(i)}
+                            >
+                              {cancellingId === i.id ? 'Annulation…' : '✕ Annuler cette facture'}
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -633,6 +681,15 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                                 {canInvoice && (
                                   <button className="btn-secondary h-8 px-3 text-sm" onClick={() => openSettle(i)}>
                                     Solder
+                                  </button>
+                                )}
+                                {i.cancellable && (
+                                  <button
+                                    className="text-danger text-xs hover:underline ml-3 disabled:opacity-50"
+                                    disabled={cancellingId === i.id}
+                                    onClick={() => void cancelInvoice(i)}
+                                  >
+                                    {cancellingId === i.id ? 'Annulation…' : 'Annuler'}
                                   </button>
                                 )}
                               </td>

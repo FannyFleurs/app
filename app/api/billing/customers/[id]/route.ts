@@ -56,9 +56,15 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     id: string; number: string | null; issue_date: string | null;
     due_date: string | null; total_ttc: string; status: string;
     sent_at: string | null; last_reminder_at: string | null; reminder_count: number;
+    cancellable: boolean;
   }>(
     `SELECT id, number, issue_date, due_date, total_ttc::text, status,
-            sent_at, last_reminder_at, reminder_count
+            sent_at, last_reminder_at, reminder_count,
+            -- Annulable uniquement : facture de PÉRIODE (pas liée à une
+            -- vente précise), ni réglée même partiellement — voir
+            -- InvoiceService.cancelPeriodInvoice.
+            (sale_id IS NULL AND metadata->>'period_invoice' = 'true'
+             AND status <> 'partially_paid') AS cancellable
        FROM invoices
       WHERE customer_id = $1
         AND organization_id = $2
@@ -108,6 +114,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       sent_at: i.sent_at,
       last_reminder_at: i.last_reminder_at,
       reminder_count: Number(i.reminder_count ?? 0),
+      cancellable: i.cancellable,
     })),
     settled_invoices: settledInvoices.rows.map((i) => ({
       id: i.id,
