@@ -306,7 +306,11 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                 <button
                   onClick={() => void runMonthly()}
                   disabled={monthlyBusy}
-                  className="btn-soft text-sm whitespace-nowrap"
+                  // Masqué sur mobile (retour utilisateur : trop présent à côté
+                  // du titre, cliqué par erreur, ce qui a généré des factures à
+                  // tort). Reste disponible sur desktop, où il ne se trouve pas
+                  // sur un chemin de lecture/défilement aussi exposé.
+                  className="hidden md:inline-flex btn-soft text-sm whitespace-nowrap"
                   title="Génère les factures de tous les clients en « facturation mensuelle » (regroupe leurs tickets « en compte » non facturés)."
                 >
                   {monthlyBusy ? 'Génération…' : 'Générer les factures mensuelles'}
