@@ -381,12 +381,12 @@ export default function BillingManager({ canInvoice }: { canInvoice: boolean }) 
                 <li key={c.id}>
                   <button
                     onClick={() => select(c.id)}
-                    // Ligne du client actuellement affiché : surlignée dans les
-                    // tons de la marque (--brand-primary-soft, jamais neutralisé
-                    // par le BO) — bg-accent-soft seul y était trop pâle pour
-                    // vraiment se voir (palette neutre charcoal du BO).
-                    className="w-full text-left px-4 py-3 hover:bg-gray-50"
-                    style={selectedId === c.id ? { backgroundColor: 'var(--brand-primary-soft)' } : undefined}
+                    // Même surlignage que la liste clients (CustomersList.tsx,
+                    // isActive ? 'bg-accent-soft' : ...) : pas de /40, pleine
+                    // teinte, cohérence entre les deux listes maître/détail du BO.
+                    className={`w-full text-left px-4 py-3 ${
+                      selectedId === c.id ? 'bg-accent-soft' : 'hover:bg-gray-50'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium truncate">{c.name}</span>

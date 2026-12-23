@@ -3,25 +3,19 @@ import { readFileSync } from 'node:fs';
 
 /**
  * Demande utilisateur : la ligne du client actuellement affiché (dans la
- * liste de gauche) doit être légèrement colorée. Un surlignage existait déjà
- * (bg-accent-soft/40) mais --primary-soft est neutralisé en BO (palette
- * charcoal) — trop pâle pour vraiment se voir. Remplacé par
- * --brand-primary-soft (jamais neutralisé par le BO, voir app/globals.css),
- * cohérent avec le reste du BO (sidebar colorée, etc.).
+ * liste de gauche) doit être légèrement colorée — « comme pour la liste
+ * clients dans la vue client » (CustomersList.tsx : isActive ? 'bg-accent-soft'
+ * : ...), pas en jaune. Un essai précédent avec --brand-primary-soft (jaune
+ * de la marque) a été refusé et remplacé par ce même bg-accent-soft, pour que
+ * les deux listes maître/détail du BO restent cohérentes entre elles.
  */
-describe('BillingManager.tsx — ligne du client sélectionné surlignée (tons de marque)', () => {
+describe('BillingManager.tsx — ligne du client sélectionné surlignée (comme CustomersList.tsx)', () => {
   const src = readFileSync('app/(app)/billing/BillingManager.tsx', 'utf8');
 
-  it("la ligne client n'utilise plus bg-accent-soft/40 (trop pâle en BO)", () => {
-    const selectIdx = src.indexOf('onClick={() => select(c.id)}');
-    const liEndIdx = src.indexOf('</button>', selectIdx);
-    const block = src.slice(selectIdx, liEndIdx);
-    expect(block).not.toMatch(/bg-accent-soft\/40/);
-  });
-
-  it('surligne avec --brand-primary-soft quand ce client est sélectionné', () => {
+  it('surligne avec bg-accent-soft (pas --brand-primary-soft / jaune) quand ce client est sélectionné', () => {
     expect(src).toMatch(
-      /style=\{selectedId === c\.id \? \{ backgroundColor: 'var\(--brand-primary-soft\)' \} : undefined\}/,
+      /selectedId === c\.id \? 'bg-accent-soft' : 'hover:bg-gray-50'/,
     );
+    expect(src).not.toMatch(/--brand-primary-soft/);
   });
 });
