@@ -6,12 +6,13 @@ import { query, pool } from '@/lib/db/client';
 /**
  * Demande utilisateur : sur la fiche article, une tuile « Ventes » (onglet
  * Détails, sous la tuile Stock) affiche la quantité vendue sur la SEMAINE EN
- * COURS et le MOIS EN COURS — aide à anticiper le réassort. Nouvelle route
- * /api/products/[id]/sales-stats.
+ * COURS, le MOIS EN COURS, et le TOTAL (toutes dates) — aide à anticiper le
+ * réassort. Nouvelle route /api/products/[id]/sales-stats.
  *
  * (Une première version affichait un historique de 8 semaines/6 mois avec
- * bascule Semaine/Mois ; demande ensuite simplifiée à ces deux seuls
- * compteurs « en cours », cohérent avec la tuile Stock (un seul chiffre).)
+ * bascule Semaine/Mois ; demande ensuite simplifiée à « en cours », cohérent
+ * avec la tuile Stock (un seul chiffre) ; puis un troisième compteur Total,
+ * toutes dates confondues, sans restriction de période.)
  *
  * Intégration contre une VRAIE base Postgres.
  */
@@ -90,28 +91,31 @@ describe.skipIf(!hasDb)('/api/products/[id]/sales-stats — quantité vendue par
     );
   }
 
-  it('agrège la quantité vendue de la semaine en cours et du mois en cours', async () => {
+  it('agrège la quantité vendue de la semaine en cours, du mois en cours et le total', async () => {
     const now = new Date();
     await makeSale(3, now.toISOString());
     await makeSale(2, now.toISOString());
 
     const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
     expect(res.status).toBe(200);
-    const body = await res.json() as { week: number; month: number };
+    const body = await res.json() as { week: number; month: number; total: number };
     expect(body.week).toBe(5);
     expect(body.month).toBe(5);
+    expect(body.total).toBe(5);
   });
 
-  it("une vente d'il y a plus de 40 jours n'entre ni dans la semaine ni dans le mois en cours", async () => {
+  it("une vente d'il y a plus de 40 jours n'entre ni dans la semaine ni dans le mois en cours, mais compte dans le total", async () => {
     const old = new Date();
     old.setDate(old.getDate() - 60);
     await makeSale(7, old.toISOString());
 
     const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
-    const body = await res.json() as { week: number; month: number };
-    // Toujours 5 (de la vente « en cours » du test précédent), jamais +7.
+    const body = await res.json() as { week: number; month: number; total: number };
+    // week/month toujours 5 (de la vente « en cours » du test précédent),
+    // jamais +7 — mais le total, lui, n'a aucune restriction de date.
     expect(body.week).toBe(5);
     expect(body.month).toBe(5);
+    expect(body.total).toBe(12);
   });
 
   it("n'inclut pas les ventes d'un AUTRE produit", async () => {
@@ -138,8 +142,9 @@ describe.skipIf(!hasDb)('/api/products/[id]/sales-stats — quantité vendue par
     );
 
     const res = await statsGet(new Request(`https://x.test/api/products/${productId}/sales-stats`), { params: { id: productId } });
-    const body = await res.json() as { week: number };
-    // Toujours 5 (des ventes des tests précédents), jamais 99 ni 104.
+    const body = await res.json() as { week: number; total: number };
+    // Toujours 5 / 12 (des ventes des tests précédents), jamais 99/104/111.
     expect(body.week).toBe(5);
+    expect(body.total).toBe(12);
   });
 });
