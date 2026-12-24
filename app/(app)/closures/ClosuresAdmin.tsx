@@ -97,9 +97,10 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
   const [sealedResult, setSealedResult] = useState<{ id: string; fiscal_hash: string } | null>(null);
   const [showDeposit, setShowDeposit] = useState(false);
   // Détail des paiements d'un mode (pointage 1 à 1) — voir
-  // PaymentDrilldownModal. Pointage volontairement NON persisté (même
-  // principe que la sélection de lignes dans ProductsList/StockAdmin) :
-  // conservé ici tant que l'écran reste ouvert, perdu au rechargement.
+  // PaymentDrilldownModal. Persisté dans localStorage, même mécanisme et
+  // même clé (storageKey, scopé store+date) que le comptage espèces/montants
+  // déclarés ci-dessous : l'utilisateur peut quitter l'écran (ex. vérifier un
+  // ticket ailleurs) et retrouver son pointage au retour.
   const [drillMethod, setDrillMethod] = useState<string | null>(null);
   const [tickedByMethod, setTickedByMethod] = useState<Record<string, Set<string>>>({});
   function toggleTicked(method: string, id: string) {
@@ -167,7 +168,7 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
     if (!storageKey || typeof window === 'undefined') return;
     const alreadyClosedToday = preview?.sealed != null;
     if (alreadyClosedToday) {
-      setDenomCount({}); setDeclared({}); setNotes('');
+      setDenomCount({}); setDeclared({}); setNotes(''); setTickedByMethod({});
       try { localStorage.removeItem(storageKey); } catch { /* ignore */ }
       restorePhaseRef.current[storageKey] = true;
       return;
@@ -179,12 +180,18 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
           denom?: Record<string, number>;
           declared?: Record<string, string>;
           notes?: string;
+          ticked?: Record<string, string[]>;
         };
         setDenomCount(draft.denom ?? {});
         setDeclared(draft.declared ?? {});
         setNotes(draft.notes ?? '');
+        setTickedByMethod(
+          Object.fromEntries(
+            Object.entries(draft.ticked ?? {}).map(([method, ids]) => [method, new Set(ids)]),
+          ),
+        );
       } else {
-        setDenomCount({}); setDeclared({}); setNotes('');
+        setDenomCount({}); setDeclared({}); setNotes(''); setTickedByMethod({});
       }
     } catch { /* ignore */ }
     restorePhaseRef.current[storageKey] = true;
@@ -196,10 +203,12 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
   useEffect(() => {
     if (!storageKey || typeof window === 'undefined') return;
     if (!restorePhaseRef.current[storageKey]) return;
+    const hasTicked = Object.values(tickedByMethod).some((s) => s.size > 0);
     const hasContent =
       Object.values(denomCount).some((v) => v > 0)
       || Object.values(declared).some((v) => v && v !== '')
-      || notes.trim() !== '';
+      || notes.trim() !== ''
+      || hasTicked;
     if (!hasContent) {
       // Comportement : on NE supprime PAS la clé tant que la clôture
       // n'a pas eu lieu — l'utilisateur veut conserver son comptage
@@ -211,9 +220,12 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
         denom: denomCount,
         declared,
         notes,
+        ticked: Object.fromEntries(
+          Object.entries(tickedByMethod).map(([method, ids]) => [method, Array.from(ids)]),
+        ),
       }));
     } catch { /* ignore */ }
-  }, [storageKey, denomCount, declared, notes]);
+  }, [storageKey, denomCount, declared, notes, tickedByMethod]);
 
   const registersForStore = useMemo(
     () => registers.filter((r) => r.store_id === storeId),
