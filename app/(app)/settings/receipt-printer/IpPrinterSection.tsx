@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { WIDTH_DOTS_MIN, WIDTH_DOTS_MAX } from '@/lib/settings/ip-printer';
 
 interface PrinterPlugin {
   testConnection(o: { host: string; port: number }): Promise<{ connected?: boolean; error?: string }>;
@@ -33,7 +34,7 @@ export default function IpPrinterSection({ stores, canWrite, lockStoreId = null 
   const [enabled, setEnabled] = useState(false);
   const [host, setHost] = useState('');
   const [port, setPort] = useState(9100);
-  const [width, setWidth] = useState<384 | 512 | 576>(576);
+  const [width, setWidth] = useState(576);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -108,7 +109,11 @@ export default function IpPrinterSection({ stores, canWrite, lockStoreId = null 
       setEnabled(!!s.enabled);
       setHost(s.host ?? '');
       setPort(s.port ?? 9100);
-      setWidth(s.width_dots === 384 || s.width_dots === 512 ? s.width_dots : 576);
+      setWidth(
+        Number.isInteger(s.width_dots) && s.width_dots >= WIDTH_DOTS_MIN && s.width_dots <= WIDTH_DOTS_MAX
+          ? s.width_dots
+          : 576,
+      );
     }
     setLoading(false);
   }, [storeId]);
@@ -193,15 +198,29 @@ export default function IpPrinterSection({ stores, canWrite, lockStoreId = null 
                  onChange={(e) => setPort(Number(e.target.value) || 9100)}
                  disabled={!canWrite || loading} />
         </label>
-        <label className="block text-sm">
-          <span className="text-ink-soft">Largeur papier</span>
-          <select className="input h-10 w-full mt-1" value={width}
-                  onChange={(e) => setWidth(Number(e.target.value) as 384 | 512 | 576)}
-                  disabled={!canWrite || loading}>
-            <option value={576}>80 mm standard (576 points)</option>
-            <option value={512}>80 mm largeur réduite (512 points)</option>
-            <option value={384}>58 mm (384 points)</option>
-          </select>
+        <label className="block text-sm sm:col-span-2">
+          <span className="text-ink-soft">
+            Largeur papier — {width} points (≈ {Math.round(width / 8)} mm)
+          </span>
+          <input
+            type="range"
+            className="w-full mt-2"
+            min={WIDTH_DOTS_MIN}
+            max={WIDTH_DOTS_MAX}
+            step={1}
+            value={width}
+            onChange={(e) => setWidth(Number(e.target.value))}
+            disabled={!canWrite || loading}
+          />
+          <div className="mt-1 flex justify-between text-xs text-ink-soft">
+            <span>{WIDTH_DOTS_MIN} ({Math.round(WIDTH_DOTS_MIN / 8)} mm)</span>
+            <span>58 mm (384) · 80 mm réduit (512) · 80 mm standard (576)</span>
+            <span>{WIDTH_DOTS_MAX} ({Math.round(WIDTH_DOTS_MAX / 8)} mm)</span>
+          </div>
+          <p className="mt-1 text-xs text-ink-soft">
+            Ajuste finement à la largeur réelle de ton imprimante — approximation
+            (≈ 8 points/mm), vérifie avec « Imprimer un ticket test ».
+          </p>
         </label>
       </div>
 

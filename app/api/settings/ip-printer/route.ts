@@ -4,7 +4,9 @@ import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { parseJson } from '@/lib/validation/api';
 import { audit } from '@/lib/audit/log';
-import { ipPrinterKey, mergeIpPrinterDefaults, type IpPrinterSettings } from '@/lib/settings/ip-printer';
+import {
+  ipPrinterKey, mergeIpPrinterDefaults, WIDTH_DOTS_MIN, WIDTH_DOTS_MAX, type IpPrinterSettings,
+} from '@/lib/settings/ip-printer';
 import { loadIpPrinterSettings } from '@/lib/settings/ip-printer-server';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,7 @@ const schema = z.object({
   enabled: z.boolean().optional(),
   host: z.string().max(120).optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  width_dots: z.union([z.literal(384), z.literal(512), z.literal(576)]).optional(),
+  width_dots: z.number().int().min(WIDTH_DOTS_MIN).max(WIDTH_DOTS_MAX).optional(),
 });
 
 async function assertStoreInOrg(storeId: string, organizationId: string): Promise<boolean> {
