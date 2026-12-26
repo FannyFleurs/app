@@ -15,10 +15,6 @@ const schema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
   store_id: z.string().uuid().optional().nullable(),
-  // Diagnostic TEMPORAIRE (bug signalé : total annuel d'un mois ne reprenant
-  // que le dernier jour) — à retirer une fois la cause trouvée. Inclut les
-  // lignes brutes des requêtes d'agrégation dans la réponse.
-  debug: z.coerce.boolean().optional(),
 });
 
 /** Date du jour en fuseau Paris (aaaa-mm-jj). */
@@ -42,10 +38,9 @@ export async function GET(req: Request) {
     year: url.searchParams.get('year'),
     month: url.searchParams.get('month'),
     store_id: url.searchParams.get('store_id') || undefined,
-    debug: url.searchParams.get('debug') || undefined,
   });
   if (!parsed.success) return jsonError('INVALID_PARAMS', 400);
-  const { year, month, debug } = parsed.data;
+  const { year, month } = parsed.data;
 
   const storesRes = await query<{ id: string; name: string }>(
     `SELECT id, name FROM stores WHERE organization_id = $1 AND is_active = TRUE ORDER BY name`,
@@ -209,15 +204,5 @@ export async function GET(req: Request) {
     yearSeries,
     yearObjective: Number(yearObjective.toFixed(2)),
     yearRealized: Number(yearRealized.toFixed(2)),
-    ...(debug ? {
-      _debug: {
-        hasRevenueHistoryTable: await hasRevenueHistoryTable(),
-        dayResRows: dayRes.rows,
-        yRealRowsRaw: yRealRows,
-        realByMonthJuly: realByMonth.get(month) ?? null,
-        yearOverridesRaw: yearOverrides,
-        overrideDatesRaw: overrideDates,
-      },
-    } : {}),
   });
 }

@@ -37,8 +37,6 @@ interface Data {
   yearObjective: number; yearRealized: number;
   /** Jours du mois affiché corrigés manuellement (date -> montant + motif). */
   overrides: Record<string, { ca_ttc: number; reason: string }>;
-  /** Diagnostic TEMPORAIRE (?debug=1 dans l'URL de la page) — à retirer une fois la cause trouvée. */
-  _debug?: unknown;
 }
 
 export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
@@ -50,17 +48,11 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [showGear, setShowGear] = useState(false);
-  // Diagnostic TEMPORAIRE (bouton "Diagnostic" dans les actions de la page) :
-  // garde le mois/la boutique déjà sélectionnés, contrairement à ?debug=1 sur
-  // l'URL qui forçait un rechargement complet (et donc réinitialisait tout).
-  // À retirer une fois la cause du bug trouvée.
-  const [debugOn, setDebugOn] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     const qs = new URLSearchParams({ year: String(year), month: String(month) });
     if (storeId) qs.set('store_id', storeId);
-    if (debugOn) qs.set('debug', '1');
     try {
       const r = await fetch(`/api/analytics/objectives?${qs.toString()}`, { cache: 'no-store' });
       if (r.ok) {
@@ -69,7 +61,7 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
         if (!storeId) setStoreId(j.store_id);
       }
     } finally { setLoading(false); }
-  }, [year, month, storeId, debugOn]);
+  }, [year, month, storeId]);
   useEffect(() => { void load(); }, [load]);
 
   function shift(delta: number) {
@@ -107,11 +99,6 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
                 {data.stores.map((s) => <option key={s.store_id} value={s.store_id}>{s.store}</option>)}
               </select>
             )}
-            {/* Diagnostic TEMPORAIRE — à retirer une fois la cause du bug trouvée. */}
-            <button onClick={() => setDebugOn((v) => !v)}
-              className={`btn-soft h-9 px-3 text-xs ${debugOn ? 'ring-2 ring-warning' : ''}`}>
-              Diagnostic
-            </button>
             <div className="inline-flex rounded-full border border-border bg-white p-0.5">
               {(['mensuel', 'annuel'] as const).map((m) => (
                 <button key={m} onClick={() => setMode(m)}
@@ -135,14 +122,6 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
         <span className="min-w-[11rem] text-center text-base font-semibold capitalize">{MONTHS[month - 1]} {year}</span>
         <button onClick={() => shift(1)} className="btn-soft h-9 w-9 grid place-items-center" aria-label="Mois suivant">›</button>
       </div>
-
-      {/* Diagnostic TEMPORAIRE (?debug=1 dans l'URL) — à retirer une fois la cause du bug trouvée. */}
-      {data?._debug != null && (
-        <section className="card p-4 border-2 border-warning">
-          <h2 className="text-sm font-semibold text-warning mb-2">Diagnostic (temporaire)</h2>
-          <pre className="text-xs whitespace-pre-wrap break-all">{JSON.stringify(data._debug, null, 2)}</pre>
-        </section>
-      )}
 
       {loading || !data ? (
         <p className="text-sm text-ink-soft">Chargement…</p>
