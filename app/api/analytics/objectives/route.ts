@@ -7,6 +7,7 @@ import { monthBreakdown } from '@/lib/analytics/objectives';
 import { loadSchedules, scheduleFor, loadDailyOverrides } from '@/lib/analytics/objectives-server';
 import { hasTargetsTable, hasRevenueHistoryTable, monthBounds } from '@/lib/analytics/targets-server';
 import { EXCLUDE_GIFT_CARD_ISSUANCE_SQL } from '@/lib/analytics/gift-card-ca';
+import { importOnlyCaByMonth } from '@/lib/analytics/revenue-blend';
 
 export const dynamic = 'force-dynamic';
 
@@ -135,31 +136,31 @@ export async function GET(req: Request) {
   const objByMonth = new Map(yObjRows.map((r) => [Number(r.month), Number(r.target_ttc)]));
   const realByMonth = new Map(yRealRows.map((r) => [Number(r.m), Number(r.ttc)]));
 
-  // Historique importé par mois (CA réel des mois sans vente POS).
+  // Historique importé (revenue-blend.ts) : ADDITIONNÉ jour par jour, jamais
+  // en tout-ou-rien par mois — contrairement à un simple repli "si le mois
+  // n'a aucune vente réelle", qui ratait tout l'historique d'un mois dès
+  // qu'UN SEUL jour de ce mois avait une vente réelle (ex. une vente isolée
+  // mal saisie), alors que les AUTRES jours du mois en avaient besoin.
   if (await hasRevenueHistoryTable()) {
-    const histM = await query<{ m: number; ttc: string }>(
-      `SELECT EXTRACT(MONTH FROM day)::int AS m, COALESCE(SUM(ca_ttc), 0)::text AS ttc
-         FROM revenue_history
-        WHERE organization_id = $1 AND store_id = $2 AND EXTRACT(YEAR FROM day)::int = $3
-        GROUP BY 1`,
-      [org, storeId, year],
-    );
-    for (const h of histM.rows) {
-      const m = Number(h.m);
-      if (!realByMonth.get(m)) realByMonth.set(m, Number(h.ttc)); // réel prioritaire
+    const importByMonth = await importOnlyCaByMonth({ organizationId: org, storeId, year });
+    for (const [m, ttc] of importByMonth) {
+      realByMonth.set(m, (realByMonth.get(m) ?? 0) + ttc);
     }
   }
 
   // Corrections manuelles sur l'ANNÉE entière (pas seulement le mois affiché) :
-  // ajuste le total du mois concerné par le delta (valeur corrigée − CA des
-  // ventes de ce jour précis), pour que yearSeries reflète la correction
-  // plutôt que le CA brut des ventes de ce jour.
+  // ajuste le total du mois concerné par le delta (valeur corrigée − valeur
+  // déjà comptée pour ce jour précis, vente réelle OU historique importé,
+  // selon celle qui s'applique déjà pour ce jour — même priorité que pour le
+  // mois affiché ci-dessus), pour que yearSeries reflète la correction
+  // plutôt que la valeur déjà comptée de ce jour.
   const yearOverrides = await loadDailyOverrides(org, storeId, `${year}-01-01`, `${year}-12-31`);
   const overrideDates = Object.keys(yearOverrides);
   if (overrideDates.length > 0) {
-    const origRes = await query<{ d: string; ttc: string }>(
+    const origRes = await query<{ d: string; ttc: string; n: number }>(
       `SELECT (s.validated_at AT TIME ZONE 'Europe/Paris')::date::text AS d,
-              COALESCE(SUM(sl.line_ttc) FILTER (WHERE ${EXCLUDE_GIFT_CARD_ISSUANCE_SQL}), 0)::text AS ttc
+              COALESCE(SUM(sl.line_ttc) FILTER (WHERE ${EXCLUDE_GIFT_CARD_ISSUANCE_SQL}), 0)::text AS ttc,
+              COUNT(DISTINCT s.id)::int AS n
          FROM sales s
          LEFT JOIN sale_lines sl ON sl.sale_id = s.id
         WHERE s.organization_id = $1 AND s.store_id = $2 AND s.status = 'validated'
@@ -167,10 +168,22 @@ export async function GET(req: Request) {
         GROUP BY 1`,
       [org, storeId, overrideDates],
     );
-    const originalByDay = new Map(origRes.rows.map((r) => [r.d, Number(r.ttc)]));
+    const originalSalesByDay = new Map(origRes.rows.map((r) => [r.d, { ttc: Number(r.ttc), n: r.n }]));
+    const originalHistoryByDay = new Map<string, number>();
+    if (await hasRevenueHistoryTable()) {
+      const histRes = await query<{ d: string; ttc: string }>(
+        `SELECT day::text AS d, ca_ttc::text AS ttc
+           FROM revenue_history
+          WHERE organization_id = $1 AND store_id = $2 AND day = ANY($3::date[])`,
+        [org, storeId, overrideDates],
+      );
+      for (const h of histRes.rows) originalHistoryByDay.set(h.d, Number(h.ttc));
+    }
     for (const d of overrideDates) {
       const m = Number(d.slice(5, 7));
-      const delta = yearOverrides[d]!.ca_ttc - (originalByDay.get(d) ?? 0);
+      const sale = originalSalesByDay.get(d);
+      const original = sale && sale.n > 0 ? sale.ttc : (originalHistoryByDay.get(d) ?? 0);
+      const delta = yearOverrides[d]!.ca_ttc - original;
       realByMonth.set(m, (realByMonth.get(m) ?? 0) + delta);
     }
   }

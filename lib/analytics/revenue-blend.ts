@@ -95,3 +95,33 @@ export async function importOnlyCaByStore(
     { ca_ttc: Number(row.ca_ttc), ca_ht: Number(row.ca_ht), tickets: row.tickets },
   ]));
 }
+
+interface ImportOnlyByMonthArgs {
+  organizationId: string;
+  storeId: string;
+  year: number;
+}
+
+/**
+ * Même règle, DÉTAILLÉE PAR MOIS sur une année pour une boutique — pour un
+ * total agrégé sur plusieurs mois (ex. série annuelle), PAS un simple repli
+ * "si le mois n'a aucune vente réelle" : un mois peut avoir UNE vente réelle
+ * sur UN jour et quand même avoir besoin de l'historique importé pour tous
+ * les AUTRES jours du mois (la règle s'applique jour par jour, jamais à
+ * l'échelle du mois entier).
+ */
+export async function importOnlyCaByMonth(
+  input: ImportOnlyByMonthArgs,
+): Promise<Map<number, number>> {
+  const { organizationId, storeId, year } = input;
+  const r = await query<{ m: number; ca_ttc: string }>(
+    `SELECT EXTRACT(MONTH FROM rh.day)::int AS m,
+            COALESCE(SUM(rh.ca_ttc) FILTER (WHERE ${ADDITIVE_OR_NO_REAL_SALE}), 0)::text AS ca_ttc
+       FROM revenue_history rh
+      WHERE rh.organization_id = $1 AND rh.store_id = $2
+        AND EXTRACT(YEAR FROM rh.day)::int = $3
+      GROUP BY 1`,
+    [organizationId, storeId, year],
+  );
+  return new Map(r.rows.map((row) => [Number(row.m), Number(row.ca_ttc)]));
+}
