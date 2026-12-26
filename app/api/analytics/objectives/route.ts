@@ -4,7 +4,7 @@ import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { jsonError } from '@/lib/validation/api';
 import { monthBreakdown } from '@/lib/analytics/objectives';
-import { loadSchedules, scheduleFor } from '@/lib/analytics/objectives-server';
+import { loadSchedules, scheduleFor, loadDailyOverrides } from '@/lib/analytics/objectives-server';
 import { hasTargetsTable, hasRevenueHistoryTable, monthBounds } from '@/lib/analytics/targets-server';
 import { EXCLUDE_GIFT_CARD_ISSUANCE_SQL } from '@/lib/analytics/gift-card-ca';
 
@@ -98,6 +98,15 @@ export async function GET(req: Request) {
     }
   }
 
+  // Corrections manuelles (migration 0108) — PRIORITÉ ABSOLUE, même sur une
+  // vente réelle existante (contrairement à revenue_history ci-dessus) :
+  // sert à corriger une anomalie ponctuelle (ex. CA du jour visiblement faux)
+  // sans toucher la vente d'origine, souvent déjà figée.
+  const overrides = await loadDailyOverrides(org, storeId, start, end);
+  for (const [d, o] of Object.entries(overrides)) {
+    realized[d] = { ca: o.ca_ttc, tickets: o.tickets ?? realized[d]?.tickets ?? 0 };
+  }
+
   const breakdown = monthBreakdown({ year, month, objectiveMonth, weights, todayIso: todayParis(), realized });
 
   // Série 12 mois de l'année : objectif + réalisé par mois.
@@ -135,6 +144,32 @@ export async function GET(req: Request) {
       if (!realByMonth.get(m)) realByMonth.set(m, Number(h.ttc)); // réel prioritaire
     }
   }
+
+  // Corrections manuelles sur l'ANNÉE entière (pas seulement le mois affiché) :
+  // ajuste le total du mois concerné par le delta (valeur corrigée − CA des
+  // ventes de ce jour précis), pour que yearSeries reflète la correction
+  // plutôt que le CA brut des ventes de ce jour.
+  const yearOverrides = await loadDailyOverrides(org, storeId, `${year}-01-01`, `${year}-12-31`);
+  const overrideDates = Object.keys(yearOverrides);
+  if (overrideDates.length > 0) {
+    const origRes = await query<{ d: string; ttc: string }>(
+      `SELECT (s.validated_at AT TIME ZONE 'Europe/Paris')::date::text AS d,
+              COALESCE(SUM(sl.line_ttc) FILTER (WHERE ${EXCLUDE_GIFT_CARD_ISSUANCE_SQL}), 0)::text AS ttc
+         FROM sales s
+         LEFT JOIN sale_lines sl ON sl.sale_id = s.id
+        WHERE s.organization_id = $1 AND s.store_id = $2 AND s.status = 'validated'
+          AND (s.validated_at AT TIME ZONE 'Europe/Paris')::date = ANY($3::date[])
+        GROUP BY 1`,
+      [org, storeId, overrideDates],
+    );
+    const originalByDay = new Map(origRes.rows.map((r) => [r.d, Number(r.ttc)]));
+    for (const d of overrideDates) {
+      const m = Number(d.slice(5, 7));
+      const delta = yearOverrides[d]!.ca_ttc - (originalByDay.get(d) ?? 0);
+      realByMonth.set(m, (realByMonth.get(m) ?? 0) + delta);
+    }
+  }
+
   const yearSeries = Array.from({ length: 12 }, (_, i) => ({
     month: i + 1,
     objective: objByMonth.get(i + 1) ?? 0,
@@ -148,6 +183,11 @@ export async function GET(req: Request) {
     stores: storesRes.rows.map((s) => ({ store_id: s.id, store: s.name })),
     weights,
     ...breakdown,
+    // Jours du mois affiché corrigés manuellement (date -> motif) : permet à
+    // l'UI d'afficher un repère visuel et de pré-remplir la modale d'édition.
+    overrides: Object.fromEntries(
+      Object.entries(overrides).map(([d, o]) => [d, { ca_ttc: o.ca_ttc, reason: o.reason }]),
+    ),
     yearSeries,
     yearObjective: Number(yearObjective.toFixed(2)),
     yearRealized: Number(yearRealized.toFixed(2)),

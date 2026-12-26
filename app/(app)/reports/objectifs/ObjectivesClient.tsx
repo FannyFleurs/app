@@ -35,6 +35,8 @@ interface Data {
   isPast: boolean; isCurrent: boolean; isFuture: boolean;
   yearSeries: { month: number; objective: number; realized: number }[];
   yearObjective: number; yearRealized: number;
+  /** Jours du mois affiché corrigés manuellement (date -> montant + motif). */
+  overrides: Record<string, { ca_ttc: number; reason: string }>;
 }
 
 export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
@@ -139,7 +141,7 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
             <Calendar data={data} />
           </div>
           <YearChart data={data} />
-          <Journal data={data} />
+          <Journal data={data} canEdit={canEdit} onReload={() => void load()} />
         </>
       )}
 
@@ -369,7 +371,8 @@ function YearChart({ data }: { data: Data }) {
 
 /* --------------------------------------------------------------- Journal ---- */
 
-function Journal({ data }: { data: Data }) {
+function Journal({ data, canEdit, onReload }: { data: Data; canEdit: boolean; onReload: () => void }) {
+  const [editDay, setEditDay] = useState<DayRow | null>(null);
   const rows = data.days.filter((d) => d.open && !d.future).slice().reverse();
   function exportCsv() {
     const head = ['Date', 'Jour', 'CA réalisé', 'Objectif', 'Écart €', 'Écart %', 'Transactions', 'Panier moyen'];
@@ -403,6 +406,7 @@ function Journal({ data }: { data: Data }) {
               <th className="text-right py-2">Écart %</th>
               <th className="text-right py-2">Transactions</th>
               <th className="text-right py-2">Panier moy.</th>
+              {canEdit && <th className="text-right py-2"></th>}
             </tr>
           </thead>
           <tbody>
@@ -410,26 +414,137 @@ function Journal({ data }: { data: Data }) {
               const ecart = d.realized - d.objective;
               const pct = d.objective > 0 ? (ecart / d.objective) * 100 : 0;
               const good = ecart >= 0;
+              const override = data.overrides[d.date];
               return (
                 <tr key={d.date} className="border-t border-border">
                   <td className="py-2 tabular-nums whitespace-nowrap">{d.date.slice(8, 10)}/{d.date.slice(5, 7)}/{d.date.slice(0, 4)}</td>
                   <td className="py-2">{WD_LONG[d.weekday]}</td>
-                  <td className="py-2 text-right tabular-nums font-semibold">{eur0(d.realized)}</td>
+                  <td className="py-2 text-right tabular-nums font-semibold">
+                    {eur0(d.realized)}
+                    {override && (
+                      <span className="ml-1.5 inline-block align-middle" title={`Corrigé manuellement : ${override.reason}`}>
+                        <span className="rounded-full bg-warning/15 text-warning text-[10px] font-semibold px-1.5 py-0.5">corrigé</span>
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2 text-right tabular-nums text-ink-soft">{eur0(d.objective)}</td>
                   <td className="py-2 text-right tabular-nums font-medium" style={{ color: good ? GREEN : RED }}>{good ? '+' : ''}{eur0(ecart)}</td>
                   <td className="py-2 text-right tabular-nums font-medium" style={{ color: good ? GREEN : RED }}>{good ? '+' : ''}{pct.toFixed(1)}%</td>
                   <td className="py-2 text-right tabular-nums">{d.tickets}</td>
                   <td className="py-2 text-right tabular-nums">{eur0(d.avg)}</td>
+                  {canEdit && (
+                    <td className="py-2 text-right">
+                      <button
+                        onClick={() => setEditDay(d)}
+                        className="text-ink-soft hover:text-ink text-xs underline underline-offset-2"
+                        title="Corriger le CA de ce jour"
+                      >
+                        Corriger
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={8} className="py-6 text-center text-ink-soft">Aucun jour ouvré réalisé sur ce mois.</td></tr>
+              <tr><td colSpan={canEdit ? 9 : 8} className="py-6 text-center text-ink-soft">Aucun jour ouvré réalisé sur ce mois.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+
+      {editDay && (
+        <DayOverrideModal
+          storeId={data.store_id}
+          day={editDay.date}
+          dayLabel={`${WD_LONG[editDay.weekday]} ${editDay.date.slice(8, 10)}/${editDay.date.slice(5, 7)}/${editDay.date.slice(0, 4)}`}
+          currentCaTtc={editDay.realized}
+          existingOverride={data.overrides[editDay.date] ?? null}
+          onClose={() => setEditDay(null)}
+          onSaved={() => { setEditDay(null); onReload(); }}
+        />
+      )}
     </section>
+  );
+}
+
+/* ------------------------------------------------------- Correction d'un jour ---- */
+
+function DayOverrideModal({
+  storeId, day, dayLabel, currentCaTtc, existingOverride, onClose, onSaved,
+}: {
+  storeId: string; day: string; dayLabel: string; currentCaTtc: number;
+  existingOverride: { ca_ttc: number; reason: string } | null;
+  onClose: () => void; onSaved: () => void;
+}) {
+  const [amount, setAmount] = useState(String(existingOverride?.ca_ttc ?? currentCaTtc));
+  const [reason, setReason] = useState(existingOverride?.reason ?? '');
+  const [saving, setSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setErr(null);
+    const ca_ttc = Number(String(amount).replace(',', '.'));
+    if (!Number.isFinite(ca_ttc) || ca_ttc < 0) { setErr('Montant invalide.'); return; }
+    if (!reason.trim()) { setErr('Le motif est obligatoire.'); return; }
+    setSaving(true);
+    try {
+      const r = await fetch('/api/analytics/objectives/day-override', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store_id: storeId, day, ca_ttc, reason: reason.trim() }),
+      });
+      if (!r.ok) { setErr('Échec de l’enregistrement.'); return; }
+      onSaved();
+    } finally { setSaving(false); }
+  }
+
+  async function clear() {
+    setErr(null); setClearing(true);
+    try {
+      const r = await fetch('/api/analytics/objectives/day-override', {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ store_id: storeId, day }),
+      });
+      if (!r.ok) { setErr('Échec du rétablissement.'); return; }
+      onSaved();
+    } finally { setClearing(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/30 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="card w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold mb-1">Corriger le CA du jour</h2>
+        <p className="text-sm text-ink-soft mb-4 capitalize">{dayLabel}</p>
+
+        {err && <div className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger mb-3">{err}</div>}
+
+        <label className="block text-sm mb-3">
+          <span className="text-ink-soft">Montant TTC corrigé</span>
+          <input className="input h-10 w-full mt-1" type="text" inputMode="decimal"
+                 value={amount} onChange={(e) => setAmount(e.target.value)} disabled={saving || clearing} />
+          <span className="block mt-1 text-xs text-ink-soft">Valeur calculée depuis les ventes : {eur0(currentCaTtc)}.</span>
+        </label>
+
+        <label className="block text-sm mb-4">
+          <span className="text-ink-soft">Motif (obligatoire, conservé dans l’historique)</span>
+          <input className="input h-10 w-full mt-1" placeholder="ex. vente mal saisie, à corriger"
+                 value={reason} onChange={(e) => setReason(e.target.value)} disabled={saving || clearing} />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-primary h-10 px-4" disabled={saving || clearing} onClick={() => void save()}>
+            {saving ? '…' : 'Enregistrer'}
+          </button>
+          <button className="btn-soft h-10 px-4" onClick={onClose} disabled={saving || clearing}>Annuler</button>
+          {existingOverride && (
+            <button className="h-10 px-4 text-sm text-danger hover:underline ml-auto" disabled={saving || clearing} onClick={() => void clear()}>
+              {clearing ? '…' : 'Rétablir la valeur calculée'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
