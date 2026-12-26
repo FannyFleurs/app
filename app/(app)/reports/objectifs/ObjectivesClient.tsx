@@ -50,17 +50,17 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [showGear, setShowGear] = useState(false);
+  // Diagnostic TEMPORAIRE (bouton "Diagnostic" dans les actions de la page) :
+  // garde le mois/la boutique déjà sélectionnés, contrairement à ?debug=1 sur
+  // l'URL qui forçait un rechargement complet (et donc réinitialisait tout).
+  // À retirer une fois la cause du bug trouvée.
+  const [debugOn, setDebugOn] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     const qs = new URLSearchParams({ year: String(year), month: String(month) });
     if (storeId) qs.set('store_id', storeId);
-    // Diagnostic TEMPORAIRE : ?debug=1 sur l'URL de la page -> transmis à
-    // l'API, renvoie des données brutes affichées plus bas. À retirer une
-    // fois la cause du bug trouvée.
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug')) {
-      qs.set('debug', '1');
-    }
+    if (debugOn) qs.set('debug', '1');
     try {
       const r = await fetch(`/api/analytics/objectives?${qs.toString()}`, { cache: 'no-store' });
       if (r.ok) {
@@ -69,7 +69,7 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
         if (!storeId) setStoreId(j.store_id);
       }
     } finally { setLoading(false); }
-  }, [year, month, storeId]);
+  }, [year, month, storeId, debugOn]);
   useEffect(() => { void load(); }, [load]);
 
   function shift(delta: number) {
@@ -107,6 +107,11 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
                 {data.stores.map((s) => <option key={s.store_id} value={s.store_id}>{s.store}</option>)}
               </select>
             )}
+            {/* Diagnostic TEMPORAIRE — à retirer une fois la cause du bug trouvée. */}
+            <button onClick={() => setDebugOn((v) => !v)}
+              className={`btn-soft h-9 px-3 text-xs ${debugOn ? 'ring-2 ring-warning' : ''}`}>
+              Diagnostic
+            </button>
             <div className="inline-flex rounded-full border border-border bg-white p-0.5">
               {(['mensuel', 'annuel'] as const).map((m) => (
                 <button key={m} onClick={() => setMode(m)}
