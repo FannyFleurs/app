@@ -37,6 +37,8 @@ interface Data {
   yearObjective: number; yearRealized: number;
   /** Jours du mois affiché corrigés manuellement (date -> montant + motif). */
   overrides: Record<string, { ca_ttc: number; reason: string }>;
+  /** Diagnostic TEMPORAIRE (?debug=1 dans l'URL de la page) — à retirer une fois la cause trouvée. */
+  _debug?: unknown;
 }
 
 export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
@@ -53,6 +55,12 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
     setLoading(true);
     const qs = new URLSearchParams({ year: String(year), month: String(month) });
     if (storeId) qs.set('store_id', storeId);
+    // Diagnostic TEMPORAIRE : ?debug=1 sur l'URL de la page -> transmis à
+    // l'API, renvoie des données brutes affichées plus bas. À retirer une
+    // fois la cause du bug trouvée.
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug')) {
+      qs.set('debug', '1');
+    }
     try {
       const r = await fetch(`/api/analytics/objectives?${qs.toString()}`, { cache: 'no-store' });
       if (r.ok) {
@@ -122,6 +130,14 @@ export default function ObjectivesClient({ canEdit }: { canEdit: boolean }) {
         <span className="min-w-[11rem] text-center text-base font-semibold capitalize">{MONTHS[month - 1]} {year}</span>
         <button onClick={() => shift(1)} className="btn-soft h-9 w-9 grid place-items-center" aria-label="Mois suivant">›</button>
       </div>
+
+      {/* Diagnostic TEMPORAIRE (?debug=1 dans l'URL) — à retirer une fois la cause du bug trouvée. */}
+      {data?._debug != null && (
+        <section className="card p-4 border-2 border-warning">
+          <h2 className="text-sm font-semibold text-warning mb-2">Diagnostic (temporaire)</h2>
+          <pre className="text-xs whitespace-pre-wrap break-all">{JSON.stringify(data._debug, null, 2)}</pre>
+        </section>
+      )}
 
       {loading || !data ? (
         <p className="text-sm text-ink-soft">Chargement…</p>
