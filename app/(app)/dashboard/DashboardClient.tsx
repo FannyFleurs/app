@@ -190,9 +190,9 @@ export default function DashboardClient({ stores, lockedStoreId }: { stores: Sto
         </div>
       )}
 
-      {/* Les six chiffres de la période, sur une seule ligne : pastille, libellé,
+      {/* Les cinq chiffres de la période, sur une seule ligne : pastille, libellé,
           chiffre, comparaison à l'an dernier. */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <Kpi icone="card" tone="green" label={`Chiffre d'affaires ${suffix}`}
              value={cur ? formatEUR(ht ? cur.ca_ht : cur.ca_ttc) : '—'} vsLabel={vsLabel}
              delta={delta(cur && (ht ? cur.ca_ht : cur.ca_ttc), prev && (ht ? prev.ca_ht : prev.ca_ttc))} />
@@ -202,9 +202,6 @@ export default function DashboardClient({ stores, lockedStoreId }: { stores: Sto
         <Kpi icone="invoices" tone="green" label="Nombre de tickets"
              value={cur ? String(cur.tickets) : '—'} vsLabel={vsLabel}
              delta={delta(cur?.tickets, prev?.tickets)} />
-        <Kpi icone="customers" tone="neutral" label="Nombre de clients"
-             value={cur ? String(cur.customers) : '—'} vsLabel={vsLabel}
-             delta={delta(cur?.customers, prev?.customers)} />
         <Kpi icone="star" tone="green" label="Marge"
              value={cur ? formatEUR(cur.marge) : '—'} vsLabel={vsLabel}
              delta={delta(cur?.marge, prev?.marge)} />
