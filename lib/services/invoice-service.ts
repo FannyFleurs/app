@@ -594,6 +594,12 @@ export class InvoiceService {
    * client, caisse). Crédite le solde du montant réglé et solde au passage les
    * éventuelles factures de période en attente (les plus anciennes d'abord,
    * intégralement). Trace un unique événement fiscal PAYMENT_REGISTERED.
+   *
+   * Un seul montant / un seul mode, SANS référence : ne débite jamais une
+   * carte cadeau ou un avoir réel (contrairement à settleAccountWithPayments,
+   * qui prend un tableau de paiements avec référence). gift_card/credit_note
+   * sont donc refusés ici — utiliser settleAccountWithPayments (écran de
+   * paiement de la caisse) pour régler avec ces moyens-là.
    */
   static async settleAccount(args: {
     organizationId: string;
@@ -603,6 +609,9 @@ export class InvoiceService {
     method?: string;
     storeId?: string | null;
   }): Promise<{ new_balance: number; settled_invoice_ids: string[] }> {
+    if (args.method === 'gift_card' || args.method === 'credit_note') {
+      throw new Error('METHOD_REQUIRES_REFERENCE');
+    }
     return withTransaction(async (client) => {
       const custRes = await client.query<{ id: string; account_balance: string }>(
         `SELECT id, COALESCE(account_balance, 0)::text AS account_balance

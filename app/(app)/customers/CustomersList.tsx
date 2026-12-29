@@ -1062,8 +1062,16 @@ function Item({ label, value }: { label: string; value: string }) {
 }
 
 interface PayMethod { kind: string; label: string; is_active: boolean; position: number }
-// Modes non pertinents pour solder un compte (pas d'encaissement réel ici).
-const SETTLE_EXCLUDED = new Set(['deferred', 'payment_link']);
+// Modes non pertinents pour solder un compte (pas d'encaissement réel ici) —
+// deferred/payment_link — PLUS gift_card/credit_note : cette modale n'a
+// qu'un montant + un mode (pas de référence de carte cadeau / d'avoir), donc
+// InvoiceService.settleAccount ne débite jamais la carte/l'avoir réellement
+// utilisé (seul le solde du compte est crédité) — incident réel : un
+// règlement « carte cadeau » ici laissait son solde intact et toujours
+// utilisable. Pour régler en carte cadeau ou avoir, utiliser l'écran de
+// paiement de la caisse (settle-payment), qui demande la référence et débite
+// réellement la carte/l'avoir.
+const SETTLE_EXCLUDED = new Set(['deferred', 'payment_link', 'gift_card', 'credit_note']);
 
 function SettleAccountModal({ customerId, due, onClose, onDone }: {
   customerId: string; due: number; onClose: () => void; onDone: () => void;

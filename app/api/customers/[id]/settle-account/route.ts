@@ -17,6 +17,10 @@ const ERR: Record<string, { status: number; message: string }> = {
     status: 409,
     message: 'Aucune caisse ouverte : ouvrez la caisse avant d’encaisser un règlement en espèces (ou choisissez un autre mode de règlement).',
   },
+  METHOD_REQUIRES_REFERENCE: {
+    status: 400,
+    message: 'Pour régler en carte cadeau ou en avoir, utilisez l’écran de paiement de la caisse (il faut la référence de la carte/de l’avoir à débiter).',
+  },
 };
 
 /**

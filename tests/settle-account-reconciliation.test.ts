@@ -164,4 +164,51 @@ describe.skipIf(!hasDb)('InvoiceService.settleAccount — visible de la réconci
     );
     expect(movement.rows).toMatchObject([{ amount: '8.0000' }]);
   });
+
+  /**
+   * Incident réel signalé en production : un règlement « carte cadeau »
+   * depuis cette modale (un seul montant + un seul mode, sans référence)
+   * créditait bien le solde du compte (la facture apparaissait payée), mais
+   * ne débitait JAMAIS la carte cadeau elle-même — son solde restait entier
+   * et réutilisable. settleAccount n'a ni référence ni logique de débit pour
+   * gift_card/credit_note (contrairement à settleAccountWithPayments, utilisée
+   * par la caisse) : refusé explicitement plutôt que silencieusement ignoré.
+   */
+  it('refuse method=gift_card (pas de référence -> jamais débité silencieusement)', async () => {
+    const customer5 = await query<{ id: string }>(
+      `INSERT INTO customers (organization_id, first_name, last_name, account_balance)
+       VALUES ($1,'Carte','Cadeau', -28.10) RETURNING id`,
+      [organizationId],
+    );
+    await expect(InvoiceService.settleAccount({
+      organizationId, userId, customerId: customer5.rows[0]!.id, amount: 28.10, method: 'gift_card', storeId,
+    })).rejects.toThrow('METHOD_REQUIRES_REFERENCE');
+
+    // Le solde du compte n'a pas bougé : le refus annule tout (pas de crédit
+    // partiel trompeur).
+    const after = await query<{ account_balance: string }>(
+      `SELECT account_balance::text FROM customers WHERE id = $1`,
+      [customer5.rows[0]!.id],
+    );
+    expect(Number(after.rows[0]!.account_balance)).toBeCloseTo(-28.10, 2);
+  });
+
+  it('refuse aussi method=credit_note (même raison)', async () => {
+    const customer6 = await query<{ id: string }>(
+      `INSERT INTO customers (organization_id, first_name, last_name, account_balance)
+       VALUES ($1,'Avoir','Client', -15) RETURNING id`,
+      [organizationId],
+    );
+    await expect(InvoiceService.settleAccount({
+      organizationId, userId, customerId: customer6.rows[0]!.id, amount: 15, method: 'credit_note', storeId,
+    })).rejects.toThrow('METHOD_REQUIRES_REFERENCE');
+  });
+});
+
+describe('CustomersList.tsx — SettleAccountModal exclut gift_card/credit_note', () => {
+  const src = readFileSync('app/(app)/customers/CustomersList.tsx', 'utf8');
+
+  it('SETTLE_EXCLUDED inclut gift_card et credit_note', () => {
+    expect(src).toMatch(/const SETTLE_EXCLUDED = new Set\(\['deferred', 'payment_link', 'gift_card', 'credit_note'\]\);/);
+  });
 });
