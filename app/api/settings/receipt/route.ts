@@ -6,6 +6,7 @@ import { parseJson } from '@/lib/validation/api';
 import { audit } from '@/lib/audit/log';
 import { receiptKey, mergeReceiptDefaults, type ReceiptSettings } from '@/lib/settings/receipt';
 import { loadReceiptSettings } from '@/lib/settings/receipt-server';
+import { accessibleStores } from '@/lib/auth/stores-server';
 
 const schema = z.object({
   store_id: z.string().uuid().optional(),
@@ -43,8 +44,10 @@ export async function GET(req: Request) {
   if (storeId && !(await assertStoreInOrg(storeId, g.user.organizationId))) {
     return NextResponse.json({ error: 'STORE_NOT_FOUND' }, { status: 404 });
   }
-  // Renvoie la configuration effective de la boutique (avec repli org).
-  const settings = await loadReceiptSettings(g.user.organizationId, storeId);
+  // Renvoie la configuration effective de la boutique (repli org seulement à
+  // une seule boutique : voir loadReceiptSettings).
+  const stores = await accessibleStores(g.user);
+  const settings = await loadReceiptSettings(g.user.organizationId, storeId, stores.length <= 1);
   return NextResponse.json({ settings });
 }
 
@@ -61,8 +64,10 @@ export async function PATCH(req: Request) {
 
   // On repart de la configuration effective (propre à la boutique si elle
   // existe, sinon modèle org / défauts) pour que les champs non modifiés
-  // conservent leur valeur héritée.
-  const existing = await loadReceiptSettings(g.user.organizationId, storeId);
+  // conservent leur valeur héritée — jamais celle d'une AUTRE boutique à
+  // plusieurs boutiques (voir loadReceiptSettings).
+  const stores = await accessibleStores(g.user);
+  const existing = await loadReceiptSettings(g.user.organizationId, storeId, stores.length <= 1);
   const merged: ReceiptSettings = mergeReceiptDefaults({ ...existing, ...fields });
   const key = receiptKey(storeId);
 

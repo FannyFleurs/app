@@ -13,6 +13,21 @@ interface ClosureRow {
   fiscal_hash: string; sealed_at: string; closed_by_name: string;
 }
 
+/**
+ * À plusieurs boutiques, jamais de repli organisation pour les réglages
+ * propres à CHAQUE boutique (auto_print_z, print_auto_withdrawal_receipt) :
+ * sinon une boutique jamais configurée hérite silencieusement du réglage
+ * d'UNE AUTRE (incident réel : Z imprimé pour une boutique malgré sa
+ * désactivation, faute d'une configuration propre à cette boutique-là).
+ */
+async function hasSingleStore(organizationId: string): Promise<boolean> {
+  const { rows } = await query<{ n: string }>(
+    `SELECT COUNT(*)::text AS n FROM stores WHERE organization_id = $1 AND is_active = TRUE`,
+    [organizationId],
+  );
+  return Number(rows[0]?.n ?? 0) <= 1;
+}
+
 /** Charge la clôture et reconstruit le DayReport (Z) qu'elle a scellé — base
  *  commune au ticket Z et au ticket de prélèvement automatique, pour garantir
  *  des chiffres identiques des deux côtés. */
@@ -64,7 +79,7 @@ export async function enqueueZReportPrint(args: {
   if (!loaded) return { printed: false, reason: 'NOT_FOUND' };
   const { closure: c, report } = loaded;
 
-  const settings = await loadReceiptSettings(args.organizationId, c.store_id);
+  const settings = await loadReceiptSettings(args.organizationId, c.store_id, await hasSingleStore(args.organizationId));
   if (!args.force && !settings.auto_print_z) return { printed: false, reason: 'DISABLED' };
 
   const printer = await resolveReceiptPrinter(args.organizationId, c.store_id);
@@ -104,9 +119,10 @@ export async function enqueueAutoWithdrawalPrint(args: {
   const eligible = report.cash.remise_banque > 0 && !report.cash.remise_banque_recorded;
   if (!eligible) return { printed: false, reason: 'NOT_APPLICABLE' };
 
-  const receiptSettings = await loadReceiptSettings(args.organizationId, c.store_id);
+  const singleStore = await hasSingleStore(args.organizationId);
+  const receiptSettings = await loadReceiptSettings(args.organizationId, c.store_id, singleStore);
   if (!args.force) {
-    const cashValue = await loadScopedSettingValue<CashSettings>(args.organizationId, CASH_KEY, c.store_id);
+    const cashValue = await loadScopedSettingValue<CashSettings>(args.organizationId, CASH_KEY, c.store_id, singleStore);
     const cash = mergeCashDefaults(cashValue);
     if (!cash.print_auto_withdrawal_receipt) return { printed: false, reason: 'DISABLED' };
     if (receiptSettings.auto_print_z) return { printed: false, reason: 'Z_AUTO_PRINT_ON' };

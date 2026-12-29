@@ -4,6 +4,7 @@ import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { parseJson } from '@/lib/validation/api';
 import { audit } from '@/lib/audit/log';
+import { accessibleStores } from '@/lib/auth/stores-server';
 import {
   ipPrinterKey, mergeIpPrinterDefaults, WIDTH_DOTS_MIN, WIDTH_DOTS_MAX, type IpPrinterSettings,
 } from '@/lib/settings/ip-printer';
@@ -35,7 +36,8 @@ export async function GET(req: Request) {
   if (storeId && !(await assertStoreInOrg(storeId, g.user.organizationId))) {
     return NextResponse.json({ error: 'STORE_NOT_FOUND' }, { status: 404 });
   }
-  const settings = await loadIpPrinterSettings(g.user.organizationId, storeId);
+  const stores = await accessibleStores(g.user);
+  const settings = await loadIpPrinterSettings(g.user.organizationId, storeId, stores.length <= 1);
   return NextResponse.json({ settings });
 }
 
@@ -51,8 +53,13 @@ export async function PATCH(req: Request) {
   }
 
   // On repart de la configuration effective pour préserver les champs non
-  // modifiés (repli boutique -> organisation -> défauts).
-  const existing = await loadIpPrinterSettings(g.user.organizationId, storeId);
+  // modifiés (repli boutique -> organisation -> défauts) — JAMAIS le repli
+  // organisation à plusieurs boutiques : sinon enregistrer MÊME un seul champ
+  // (ex. la largeur) pour une boutique sans configuration propre recopiait
+  // silencieusement l'IP d'UNE AUTRE boutique dans sa propre clé, de façon
+  // permanente (incident réel : tickets de Mortagne imprimés à Plante Verte).
+  const stores = await accessibleStores(g.user);
+  const existing = await loadIpPrinterSettings(g.user.organizationId, storeId, stores.length <= 1);
   const merged: IpPrinterSettings = mergeIpPrinterDefaults({ ...existing, ...fields });
   const key = ipPrinterKey(storeId);
 

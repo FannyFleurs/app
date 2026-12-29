@@ -22,7 +22,9 @@ export async function GET() {
   const stores = await accessibleStores(g.user);
   const storeId = (await resolveDeviceStoreId(g.user.organizationId)) ?? stores[0]?.id ?? null;
 
-  const s = await loadIpPrinterSettings(g.user.organizationId, storeId);
+  // À plusieurs boutiques, jamais de repli organisation : voir
+  // loadIpPrinterSettings (une adresse IP ne se partage pas entre boutiques).
+  const s = await loadIpPrinterSettings(g.user.organizationId, storeId, stores.length <= 1);
   const configured = s.enabled && s.host.trim() !== '';
 
   return NextResponse.json({

@@ -5,7 +5,7 @@ import { requirePermission } from '@/lib/auth/guards';
 import { parseJson } from '@/lib/validation/api';
 import { audit } from '@/lib/audit/log';
 import { CASH_KEY, mergeCashDefaults, type CashSettings } from '@/lib/settings/cash';
-import { storeInOrg } from '@/lib/auth/stores-server';
+import { storeInOrg, accessibleStores } from '@/lib/auth/stores-server';
 import { scopedSettingKey } from '@/lib/settings/scoped';
 import { loadScopedSettingValue } from '@/lib/settings/scoped-server';
 
@@ -28,8 +28,9 @@ export async function GET(req: Request) {
   if (storeId && !(await storeInOrg(storeId, g.user.organizationId))) {
     return NextResponse.json({ error: 'STORE_NOT_FOUND' }, { status: 404 });
   }
+  const stores = await accessibleStores(g.user);
   const value = await loadScopedSettingValue<CashSettings>(
-    g.user.organizationId, CASH_KEY, storeId,
+    g.user.organizationId, CASH_KEY, storeId, stores.length <= 1,
   );
   return NextResponse.json({ settings: mergeCashDefaults(value) });
 }
@@ -44,8 +45,9 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: 'STORE_NOT_FOUND' }, { status: 404 });
   }
 
+  const stores = await accessibleStores(g.user);
   const existing = await loadScopedSettingValue<CashSettings>(
-    g.user.organizationId, CASH_KEY, storeId,
+    g.user.organizationId, CASH_KEY, storeId, stores.length <= 1,
   );
   const merged = mergeCashDefaults({ ...existing, ...fields });
   const key = scopedSettingKey(CASH_KEY, storeId);
