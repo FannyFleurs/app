@@ -9,6 +9,6 @@ export default async function GiftCardsPage() {
   if (!(await userCan(user, 'pos.use'))) {
     return <div className="p-8">Accès refusé.</div>;
   }
-  const canCorrect = await userCan(user, 'settings.write');
+  const canCorrect = await userCan(user, 'gift_cards.correct_balance');
   return <GiftCardsAdmin canCorrect={canCorrect} />;
 }

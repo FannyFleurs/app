@@ -21,7 +21,7 @@ const ERR: Record<string, { status: number; message: string }> = {
  * obligatoire, mouvement tracé (gift_card_movements, append-only).
  */
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const g = await requirePermission('settings.write');
+  const g = await requirePermission('gift_cards.correct_balance');
   if ('response' in g) return g.response;
   const parsed = await parseJson(req, schema);
   if ('response' in parsed) return parsed.response;

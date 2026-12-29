@@ -53,4 +53,14 @@ describe('RBAC', () => {
     expect(hasPermission('lecture_seule', 'pos.roaming_device')).toBe(false);
     expect(hasPermission('support_technique', 'pos.roaming_device')).toBe(false);
   });
+
+  it('correction du solde d\'une carte cadeau : Admin (owner) et Responsable (manager) seulement', () => {
+    expect(hasPermission('super_admin', 'gift_cards.correct_balance')).toBe(true);
+    expect(hasPermission('owner', 'gift_cards.correct_balance')).toBe(true);
+    expect(hasPermission('manager', 'gift_cards.correct_balance')).toBe(true);
+    expect(hasPermission('vendeur', 'gift_cards.correct_balance')).toBe(false);
+    expect(hasPermission('comptable', 'gift_cards.correct_balance')).toBe(false);
+    expect(hasPermission('lecture_seule', 'gift_cards.correct_balance')).toBe(false);
+    expect(hasPermission('support_technique', 'gift_cards.correct_balance')).toBe(false);
+  });
 });

@@ -38,6 +38,12 @@ export const PERMISSIONS = {
   'customers.read': ['super_admin', 'owner', 'manager', 'vendeur', 'lecture_seule'],
   'customers.write': ['super_admin', 'owner', 'manager', 'vendeur'],
   'customers.anonymize': ['super_admin', 'owner'],
+  /**
+   * Correction manuelle du solde d'une carte cadeau (Avoirs & cartes
+   * cadeaux) : pas `settings.write` (réservé à Admin), car un Responsable
+   * doit pouvoir corriger un solde faussé sans attendre l'Admin.
+   */
+  'gift_cards.correct_balance': ['super_admin', 'owner', 'manager'],
   // Factures
   'invoices.create': ['super_admin', 'owner', 'manager', 'vendeur'],
   'invoices.validate': ['super_admin', 'owner', 'manager'],
