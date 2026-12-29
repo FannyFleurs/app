@@ -422,17 +422,20 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
     if (storageKey && typeof window !== 'undefined') {
       try { localStorage.removeItem(storageKey); } catch { /* ignore */ }
     }
-    // DÉSACTIVÉ TEMPORAIREMENT (voir pos-capacitor commit 6721002 / 9f4ab3a) :
-    // ces deux replis ouvraient le PDF du Z / du prélèvement automatique
-    // via window.open() en comptant sur l'interception native ajoutée côté
-    // app (HelloPosNativePrintScript.swift / hellopos-print.js) — mais cette
-    // interception n'existe que dans un build pas encore recompilé/réinstallé
-    // sur les appareils. En attendant ce déploiement natif, window.open()
-    // bascule sur Safari externe sans la session de la WebView : page blanche
-    // au lieu d'imprimer. On n'ouvre donc plus rien ici tant que le natif
-    // n'a pas rattrapé le web — CloudPRNT reste tenté normalement côté
-    // serveur (enqueueZReportPrint / enqueueAutoWithdrawalPrint), seul ce
-    // repli client est coupé. À réactiver une fois le natif confirmé à jour.
+    // Repli PDF quand le Z / le prélèvement automatique n'a pas d'imprimante
+    // CloudPRNT (ex. boutique en imprimante IP native, qui n'a pas de chemin
+    // natif direct pour ces deux tickets) : ouverture directe du PDF, comme
+    // pour printZ() ci-dessus et les cartes cadeaux — l'app native (build
+    // confirmé à jour, HelloPosNativePrintScript.swift) intercepte ce
+    // window.open() et imprime réellement sur l'imprimante IP de LA boutique
+    // concernée (jamais via CloudPRNT, qui aurait pu router vers une autre
+    // boutique — voir le correctif d'isolation des réglages par boutique).
+    if (j.z_needs_fallback) {
+      try { window.open(`/api/closures/${j.daily_closure_id}/z-pdf`, '_blank'); } catch { /* ignore */ }
+    }
+    if (j.withdrawal_needs_fallback) {
+      try { window.open(`/api/closures/${j.daily_closure_id}/withdrawal-pdf`, '_blank'); } catch { /* ignore */ }
+    }
     await loadPreview();
   }
 

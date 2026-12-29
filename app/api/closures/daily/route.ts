@@ -42,7 +42,11 @@ export async function POST(req: Request) {
 
     // Impression auto du Z sur l'imprimante ticket (si activé + imprimante
     // configurée). AWAIT + try/catch : ne bloque jamais la clôture déjà scellée.
+    // NO_PRINTER (pas de CloudPRNT, ex. boutique en imprimante IP native) est
+    // signalé au client : il tente alors le repli PDF + impression navigateur,
+    // comme pour le prélèvement automatique ci-dessous (ClosuresAdmin.tsx).
     let zPrinted = false;
+    let zNeedsFallback = false;
     try {
       const r = await enqueueZReportPrint({
         organizationId: g.user.organizationId,
@@ -50,6 +54,7 @@ export async function POST(req: Request) {
         closureId: out.daily_closure_id,
       });
       zPrinted = r.printed;
+      zNeedsFallback = !r.printed && r.reason === 'NO_PRINTER';
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('[closure.z_print]', err);
@@ -75,7 +80,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({
-      ...out, z_printed: zPrinted,
+      ...out, z_printed: zPrinted, z_needs_fallback: zNeedsFallback,
       withdrawal_printed: withdrawalPrinted, withdrawal_needs_fallback: withdrawalNeedsFallback,
     }, { status: 201 });
   } catch (e) {
