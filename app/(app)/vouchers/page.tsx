@@ -9,5 +9,6 @@ export default async function VouchersPage() {
   if (!(await userCan(user, 'pos.use'))) {
     return <div className="p-8">Accès refusé.</div>;
   }
-  return <VouchersAdmin />;
+  const canCorrect = await userCan(user, 'gift_cards.correct_balance');
+  return <VouchersAdmin canCorrect={canCorrect} />;
 }

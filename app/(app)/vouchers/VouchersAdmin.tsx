@@ -10,7 +10,7 @@ import CreditNotesList from '../credit-notes/CreditNotesList';
  * Page unifiée Avoirs + Cartes cadeaux, avec deux onglets.
  * Les composants existants sont réutilisés tels quels — pas de duplication.
  */
-export default function VouchersAdmin() {
+export default function VouchersAdmin({ canCorrect = false }: { canCorrect?: boolean }) {
   const [tab, setTab] = useState<'gift_cards' | 'credit_notes'>('gift_cards');
 
   return (
@@ -33,7 +33,7 @@ export default function VouchersAdmin() {
       {/* Les sous-pages portent déjà leur propre p-8 / espacements. On les
           rend telles quelles dans la div scrollable. */}
       <div className="-mt-4">
-        {tab === 'gift_cards'    ? <GiftCardsAdmin />    : null}
+        {tab === 'gift_cards'    ? <GiftCardsAdmin canCorrect={canCorrect} />    : null}
         {tab === 'credit_notes'  ? <CreditNotesList />   : null}
       </div>
     </div>
