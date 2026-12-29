@@ -7,6 +7,7 @@ import { LineCompare, Bars } from '@/components/analytics/charts';
 import { AnneauPaiements, EtatVide, COULEURS_PAIEMENT } from '@/components/analytics/hellopos';
 import Icon, { type IconName } from '@/components/Icon';
 import PageHeader from '@/components/PageHeader';
+import DateRangePicker from '@/components/DateRangePicker';
 
 interface Store { id: string; name: string }
 type Mode = 'ttc' | 'ht';
@@ -183,11 +184,10 @@ export default function DashboardClient({ stores, lockedStoreId }: { stores: Sto
         )}
       </div>
       {period === 'custom' && (
-        <div className="flex items-center gap-2">
-          <input type="date" className="input h-9 w-auto" value={cf} max={ct} onChange={(e) => setCf(e.target.value)} />
-          <span className="text-ink-soft">→</span>
-          <input type="date" className="input h-9 w-auto" value={ct} min={cf} max={today} onChange={(e) => setCt(e.target.value)} />
-        </div>
+        <DateRangePicker
+          from={cf} to={ct} max={today}
+          onChange={(f, t) => { setCf(f); setCt(t); }}
+        />
       )}
 
       {/* Les cinq chiffres de la période, sur une seule ligne : pastille, libellé,
