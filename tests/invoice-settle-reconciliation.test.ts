@@ -236,4 +236,23 @@ describe.skipIf(!hasDb)('Solder une facture : réconciliation de clôture, CA in
     );
     expect(res.status).toBe(400);
   });
+
+  /**
+   * Journal customer_account_movements (migration 0109) : chaque règlement
+   * doit laisser une trace consultable après coup (page Rapports), pas
+   * seulement account_settlement_payments (réservé à la réconciliation de
+   * clôture, sans le detail facture/motif).
+   */
+  it('trace le règlement dans customer_account_movements (montant, facture, mode)', async () => {
+    const inv = await makeInvoice(42);
+    await InvoiceService.settleInvoice({
+      organizationId, userId, invoiceId: inv.id, amount: 42, method: 'check',
+    });
+    const mv = await query<{ movement_type: string; amount_delta: string; method: string; invoice_id: string }>(
+      `SELECT movement_type, amount_delta::text, method, invoice_id FROM customer_account_movements
+        WHERE invoice_id = $1`,
+      [inv.id],
+    );
+    expect(mv.rows).toMatchObject([{ movement_type: 'settlement', amount_delta: '42.00', method: 'check', invoice_id: inv.id }]);
+  });
 });

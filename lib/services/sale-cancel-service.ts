@@ -5,6 +5,7 @@ import { STOCK_TRACKED_SQL } from './stock-tracking';
 import { joinPaymentMethods } from './payment-labels';
 import { CashSessionService } from './cash-session-service';
 import { isSharedFloat } from '@/lib/settings/cash-server';
+import { recordAccountMovement } from './customer-account-ledger';
 
 /**
  * Annulation totale d'une vente validée (contre-passation complète).
@@ -261,11 +262,17 @@ export class SaleCancelService {
         } else if (p.method === 'deferred' && sale.customer_id) {
           // Efface la dette « en compte » créée par la vente.
           try {
-            await client.query(
+            const bal = await client.query<{ account_balance: string }>(
               `UPDATE customers SET account_balance = COALESCE(account_balance, 0) + $2, updated_at = now()
-                WHERE id = $1`,
+                WHERE id = $1 RETURNING account_balance::text`,
               [sale.customer_id, amt],
             );
+            await recordAccountMovement(client, {
+              organizationId: args.organizationId, customerId: sale.customer_id, storeId: sale.store_id,
+              movementType: 'sale_cancel', amountDelta: amt,
+              balanceAfter: Number(bal.rows[0]?.account_balance ?? 0),
+              saleId: sale.id, userId: args.userId,
+            });
           } catch (e) {
             if ((e as { code?: string }).code !== '42703') throw e;
           }

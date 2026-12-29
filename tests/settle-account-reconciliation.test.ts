@@ -95,6 +95,15 @@ describe.skipIf(!hasDb)('InvoiceService.settleAccount — visible de la réconci
     const preview = await computeClosurePreview(storeId, DAY);
     const card = preview.payments.find((p) => p.method === 'card');
     expect(card).toMatchObject({ total: 74, count: 1 });
+
+    // Journal customer_account_movements (migration 0109) : trace consultable
+    // après coup, indépendamment de la réconciliation de clôture du jour.
+    const mv = await query<{ movement_type: string; amount_delta: string; balance_after: string }>(
+      `SELECT movement_type, amount_delta::text, balance_after::text FROM customer_account_movements
+        WHERE customer_id = $1`,
+      [customerId],
+    );
+    expect(mv.rows).toMatchObject([{ movement_type: 'settlement', amount_delta: '74.00', balance_after: '0.00' }]);
   });
 
   it('sans storeId résolu (poste jamais appairé), le règlement reste invisible — d\'où le repli serveur ci-dessus', async () => {
@@ -163,6 +172,46 @@ describe.skipIf(!hasDb)('InvoiceService.settleAccount — visible de la réconci
       [session.rows[0]!.id],
     );
     expect(movement.rows).toMatchObject([{ amount: '8.0000' }]);
+  });
+
+  /**
+   * settleAccountWithPayments (écran de paiement de la caisse) débite bien
+   * la carte cadeau (voir invoice-service.ts) : vérifie que CHAQUE paiement
+   * (carte ET carte cadeau) est aussi tracé dans customer_account_movements,
+   * avec sa propre référence — pas seulement le total.
+   */
+  it('settleAccountWithPayments trace un mouvement PAR mode (pas seulement le total)', async () => {
+    const customer7 = await query<{ id: string }>(
+      `INSERT INTO customers (organization_id, first_name, last_name, account_balance)
+       VALUES ($1,'Carte','Mixte', -105.50) RETURNING id`,
+      [organizationId],
+    );
+    const customerId7 = customer7.rows[0]!.id;
+    const code = `GC-${randomUUID().slice(0, 8).toUpperCase()}`;
+    await query(
+      `INSERT INTO gift_cards (organization_id, code, balance, initial_amount, status, beneficiary_id, issued_at)
+       VALUES ($1, $2, 28.10, 28.10, 'active', $3, now())`,
+      [organizationId, code, customerId7],
+    );
+
+    const out = await InvoiceService.settleAccountWithPayments({
+      organizationId, userId, customerId: customerId7, storeId,
+      payments: [
+        { method: 'card', amount: 77.40 },
+        { method: 'gift_card', amount: 28.10, reference: code },
+      ],
+    });
+    expect(out.new_balance).toBe(0);
+
+    const mv = await query<{ method: string; amount_delta: string; reference: string | null }>(
+      `SELECT method, amount_delta::text, reference FROM customer_account_movements
+        WHERE customer_id = $1 ORDER BY method`,
+      [customerId7],
+    );
+    expect(mv.rows).toMatchObject([
+      { method: 'card', amount_delta: '77.40', reference: null },
+      { method: 'gift_card', amount_delta: '28.10', reference: code },
+    ]);
   });
 
   /**

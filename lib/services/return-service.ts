@@ -4,6 +4,7 @@ import { round2 } from './money';
 import { STOCK_TRACKED_SQL } from './stock-tracking';
 import { CashSessionService } from './cash-session-service';
 import { isSharedFloat } from '@/lib/settings/cash-server';
+import { recordAccountMovement } from './customer-account-ledger';
 
 export interface ReturnLineInput {
   line_index: number;
@@ -364,13 +365,19 @@ export class ReturnService {
         } else if (rf.method === 'on_account' && sale.customer_id) {
           // Crédite le solde "en compte" du client (positif = crédit).
           try {
-            await client.query(
+            const bal = await client.query<{ account_balance: string }>(
               `UPDATE customers
                   SET account_balance = COALESCE(account_balance, 0) + $2,
                       updated_at = now()
-                WHERE id = $1`,
+                WHERE id = $1 RETURNING account_balance::text`,
               [sale.customer_id, rf.amount],
             );
+            await recordAccountMovement(client, {
+              organizationId: args.organizationId, customerId: sale.customer_id, storeId: sale.store_id,
+              movementType: 'return', amountDelta: rf.amount,
+              balanceAfter: Number(bal.rows[0]?.account_balance ?? 0),
+              saleId: sale.id, userId: args.userId,
+            });
           } catch (e) {
             if ((e as { code?: string }).code !== '42703') throw e;
           }

@@ -4,6 +4,7 @@ import { loadInvoiceSettings } from '@/lib/settings/invoice-server';
 import { paymentTermLabel, computeDueDate } from '@/lib/settings/payment-terms';
 import { joinPaymentMethods, paymentMethodLabel } from './payment-labels';
 import { lineDiscountPct } from './invoice-discount';
+import { recordAccountMovement } from './customer-account-ledger';
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -539,6 +540,11 @@ export class InvoiceService {
         [inv.customer_id, amount],
       );
       const newBalance = Number(balRes.rows[0]?.account_balance ?? 0);
+      await recordAccountMovement(client, {
+        organizationId: args.organizationId, customerId: inv.customer_id, storeId: inv.store_id,
+        movementType: 'settlement', amountDelta: amount, balanceAfter: newBalance,
+        method: args.method, reference: inv.number, invoiceId: inv.id, userId: args.userId,
+      });
 
       await client.query(
         `INSERT INTO account_settlement_payments
@@ -649,6 +655,11 @@ export class InvoiceService {
         [args.customerId, amount],
       );
       const newBalance = Number(balRes.rows[0]?.account_balance ?? 0);
+      await recordAccountMovement(client, {
+        organizationId: args.organizationId, customerId: args.customerId, storeId: args.storeId,
+        movementType: 'settlement', amountDelta: amount, balanceAfter: newBalance,
+        method: args.method, userId: args.userId,
+      });
 
       // Solde les factures de période en attente, les plus anciennes d'abord,
       // tant que le montant réglé couvre intégralement chaque facture.
@@ -845,6 +856,13 @@ export class InvoiceService {
         [args.customerId, total],
       );
       const newBalance = Number(balRes.rows[0]?.account_balance ?? 0);
+      for (const p of pays) {
+        await recordAccountMovement(client, {
+          organizationId: args.organizationId, customerId: args.customerId, storeId: args.storeId,
+          movementType: 'settlement', amountDelta: round2(p.amount), balanceAfter: newBalance,
+          method: p.method, reference: p.reference, userId: args.userId,
+        });
+      }
 
       // Solde les factures de période en attente (plus anciennes d'abord).
       const invs = await client.query<{ id: string; total_ttc: string }>(

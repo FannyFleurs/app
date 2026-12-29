@@ -40,10 +40,11 @@ const STATUS: Record<string, { label: string; tone: 'success' | 'soft' | 'warnin
   cancelled: { label: 'Annulée', tone: 'danger' },
 };
 
-export default function GiftCardsAdmin() {
+export default function GiftCardsAdmin({ canCorrect = false }: { canCorrect?: boolean }) {
   const [items, setItems] = useState<GiftCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [correcting, setCorrecting] = useState<GiftCard | null>(null);
   const router = useRouter();
 
   // Vendre une carte cadeau / un bon d'achat : on prépare l'article puis on
@@ -192,7 +193,12 @@ export default function GiftCardsAdmin() {
                     </span>
                   </div>
 
-                  <div className="pt-1 border-t border-border flex justify-end">
+                  <div className="pt-1 border-t border-border flex justify-end gap-2">
+                    {canCorrect && (
+                      <button className="btn-soft text-xs" onClick={() => setCorrecting(c)}>
+                        Corriger le solde
+                      </button>
+                    )}
                     <TicketPrintButton
                       url={`/api/gift-cards/${c.id}/print`}
                       pdfUrl={`/api/gift-cards/${c.id}/pdf`}
@@ -249,11 +255,18 @@ export default function GiftCardsAdmin() {
                         {new Date(c.issued_at).toLocaleDateString('fr-FR')}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <TicketPrintButton
-                          url={`/api/gift-cards/${c.id}/print`}
-                          pdfUrl={`/api/gift-cards/${c.id}/pdf`}
-                          size="xs"
-                        />
+                        <div className="flex items-center justify-end gap-2">
+                          {canCorrect && (
+                            <button className="btn-soft text-xs" onClick={() => setCorrecting(c)}>
+                              Corriger le solde
+                            </button>
+                          )}
+                          <TicketPrintButton
+                            url={`/api/gift-cards/${c.id}/print`}
+                            pdfUrl={`/api/gift-cards/${c.id}/pdf`}
+                            size="xs"
+                          />
+                        </div>
                       </td>
                     </tr>
                   );
@@ -264,6 +277,13 @@ export default function GiftCardsAdmin() {
         </>
       )}
 
+      {correcting && (
+        <CorrectBalanceModal
+          giftCard={correcting}
+          onClose={() => setCorrecting(null)}
+          onSaved={() => { setCorrecting(null); void reload(); }}
+        />
+      )}
     </div>
   );
 }
@@ -273,6 +293,69 @@ function Kpi({ label, value }: { label: string; value: string }) {
     <div className="card p-4">
       <div className="text-xs uppercase tracking-wider text-ink-soft">{label}</div>
       <div className="mt-1 text-xl font-semibold tracking-tight">{value}</div>
+    </div>
+  );
+}
+
+/** Correction manuelle du solde d'une carte cadeau (motif obligatoire). */
+function CorrectBalanceModal({ giftCard, onClose, onSaved }: {
+  giftCard: GiftCard; onClose: () => void; onSaved: () => void;
+}) {
+  const [balance, setBalance] = useState(giftCard.balance);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setErr(null);
+    const newBalance = Number(String(balance).replace(',', '.'));
+    if (!Number.isFinite(newBalance) || newBalance < 0) { setErr('Montant invalide.'); return; }
+    if (!reason.trim()) { setErr('Le motif est obligatoire.'); return; }
+    setSaving(true);
+    try {
+      const r = await fetch(`/api/gift-cards/${giftCard.id}/correct-balance`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_balance: newBalance, reason: reason.trim() }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        setErr(j.message ?? 'Échec de la correction.');
+        return;
+      }
+      onSaved();
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/30 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="card w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold mb-1">Corriger le solde</h2>
+        <p className="text-sm text-ink-soft mb-4 font-mono">{giftCard.code}</p>
+
+        {err && <div className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger mb-3">{err}</div>}
+
+        <label className="block text-sm mb-3">
+          <span className="text-ink-soft">Nouveau solde (€)</span>
+          <input className="input h-10 w-full mt-1" type="text" inputMode="decimal"
+                 value={balance} onChange={(e) => setBalance(e.target.value)} disabled={saving} />
+          <span className="block mt-1 text-xs text-ink-soft">
+            Solde actuel : {formatEUR(Number(giftCard.balance))} · initial : {formatEUR(Number(giftCard.initial_amount))}.
+          </span>
+        </label>
+
+        <label className="block text-sm mb-4">
+          <span className="text-ink-soft">Motif (obligatoire, conservé dans l’historique)</span>
+          <input className="input h-10 w-full mt-1" placeholder="ex. réglage non débité lors d'un solde de compte"
+                 value={reason} onChange={(e) => setReason(e.target.value)} disabled={saving} />
+        </label>
+
+        <div className="flex justify-end gap-2">
+          <button className="btn-secondary h-10 px-4" disabled={saving} onClick={onClose}>Annuler</button>
+          <button className="btn-primary h-10 px-4" disabled={saving} onClick={() => void save()}>
+            {saving ? '…' : 'Enregistrer'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

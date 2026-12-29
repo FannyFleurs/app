@@ -12,6 +12,7 @@ import { generateEan13 } from './ean';
 import { loyaltyGroupKey, type LoyaltySettings } from '@/lib/settings/pos-ui';
 import { loyaltyGroupReady } from './loyalty-schema';
 import { STOCK_TRACKED_SQL } from './stock-tracking';
+import { recordAccountMovement } from './customer-account-ledger';
 import type { PoolClient } from 'pg';
 
 export interface SaleLineInput {
@@ -412,13 +413,20 @@ export class SaleService {
         }
         if (p.method === 'deferred' && sale.customer_id) {
           try {
-            await client.query(
+            const bal = await client.query<{ account_balance: string }>(
               `UPDATE customers
                   SET account_balance = COALESCE(account_balance, 0) - $2,
                       updated_at = now()
-                WHERE id = $1`,
+                WHERE id = $1
+              RETURNING account_balance::text`,
               [sale.customer_id, p.amount],
             );
+            await recordAccountMovement(client, {
+              organizationId: args.organizationId, customerId: sale.customer_id, storeId: sale.store_id,
+              movementType: 'sale_deferred', amountDelta: -p.amount,
+              balanceAfter: Number(bal.rows[0]?.account_balance ?? 0),
+              saleId: sale.id, userId: args.userId,
+            });
           } catch (e) {
             // On ne tolère QUE le cas « colonne absente » (migration 0012 pas
             // appliquée, code 42703). Toute autre erreur doit faire échouer

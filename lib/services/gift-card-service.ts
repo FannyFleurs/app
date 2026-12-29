@@ -133,6 +133,52 @@ export class GiftCardService {
     return withTransaction(run);
   }
 
+  /**
+   * Corrige manuellement le solde d'une carte cadeau (migration 0110).
+   * Motif obligatoire, mouvement 'correction' tracé (append-only, comme
+   * tout gift_card_movements) — jamais une simple écriture silencieuse.
+   *
+   * Cas d'usage réel : un règlement de compte client par carte cadeau
+   * n'avait pas débité la carte (bug corrigé séparément) — son solde restait
+   * faussé sans aucun moyen, avant cet outil, de le corriger depuis l'app.
+   */
+  static async correctBalance(args: {
+    organizationId: string;
+    userId: string;
+    giftCardId: string;
+    newBalance: number;
+    reason: string;
+  }): Promise<{ balance: number; status: string }> {
+    return withTransaction(async (client) => {
+      const gc = await client.query<{ id: string; balance: string; initial_amount: string }>(
+        `SELECT id, balance::text, initial_amount::text FROM gift_cards
+          WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+        [args.giftCardId, args.organizationId],
+      );
+      if (gc.rowCount === 0) throw new Error('GIFT_CARD_NOT_FOUND');
+      const current = gc.rows[0]!;
+      const oldBalance = Number(current.balance);
+      const newBalance = Math.round(args.newBalance * 100) / 100;
+      if (newBalance < 0) throw new Error('INVALID_BALANCE');
+      if (newBalance > Number(current.initial_amount) + 0.005) throw new Error('BALANCE_EXCEEDS_INITIAL');
+
+      const newStatus = newBalance <= 0.005
+        ? 'used'
+        : newBalance >= Number(current.initial_amount) - 0.005 ? 'active' : 'partially_used';
+      await client.query(
+        `UPDATE gift_cards SET balance = $1, status = $2 WHERE id = $3`,
+        [newBalance, newStatus, args.giftCardId],
+      );
+      await client.query(
+        `INSERT INTO gift_card_movements
+           (organization_id, gift_card_id, movement_type, amount_delta, balance_after, user_id, reason)
+         VALUES ($1,$2,'correction',$3,$4,$5,$6)`,
+        [args.organizationId, args.giftCardId, newBalance - oldBalance, newBalance, args.userId, args.reason],
+      );
+      return { balance: newBalance, status: newStatus };
+    });
+  }
+
   /** Recherche un code (équivalent au scan). */
   static async lookup(organizationId: string, code: string) {
     const { rows } = await query<{

@@ -21,7 +21,7 @@ import Badge from '@/components/Badge';
  * intervention.
  */
 
-type Report = 'sales' | 'lines' | 'by_category' | 'by_supplier' | 'debts' | 'settlements' | 'payment_methods' | 'refunds' | 'cancellations' | 'vouchers' | 'shrinkage';
+type Report = 'sales' | 'lines' | 'by_category' | 'by_supplier' | 'debts' | 'settlements' | 'account_balances' | 'payment_methods' | 'refunds' | 'cancellations' | 'vouchers' | 'shrinkage';
 
 interface SalesDay {
   day: string; tickets: number;
@@ -88,6 +88,22 @@ interface SettlementRow {
 interface SettlementsData {
   lines: SettlementRow[];
   totals: { count: number; amount: number; by_method: Record<string, number> };
+}
+
+interface AccountBalanceRow {
+  customer_id: string; customer: string | null; phone: string | null; email: string | null;
+  balance: number; last_movement_at: string | null;
+}
+interface AccountBalancesData {
+  lines: AccountBalanceRow[];
+  totals: { count: number; owed: number; credit: number };
+}
+
+interface AccountMovementRow {
+  id: string; movement_type: string; amount_delta: number; balance_after: number;
+  method: string | null; reference: string | null; reason: string | null;
+  store: string | null; user_name: string | null; created_at: string;
+  receipt_number: string | null; invoice_number: string | null;
 }
 
 interface PaymentMethodsDay {
@@ -164,6 +180,10 @@ const REPORTS: Array<{
   {
     key: 'settlements', label: 'Règlements de comptes', icon: 'card', endpoint: 'account-settlements',
     help: "Chaque règlement d'un solde client « en compte » sur la période : qui l'a saisi, pour quel client, combien et par quel moyen — facture soldée ou règlement direct depuis la fiche client.",
+  },
+  {
+    key: 'account_balances', label: 'Soldes comptes clients', icon: 'customers', endpoint: 'customer-balances',
+    help: "Le solde « en compte » de chaque client À L'INSTANT PRÉSENT (pas limité à la période choisie ci-dessus — un solde n'a pas de notion de période). Négatif = il doit de l'argent ; positif = crédit en sa faveur. Cliquez un client pour son historique complet (ventes mises en compte, annulations, retours, règlements).",
   },
   {
     key: 'payment_methods', label: 'Moyens de règlement', icon: 'card', endpoint: 'payment-methods',
@@ -486,6 +506,7 @@ export default function ReportsClient({ stores }: { stores: { id: string; name: 
                 {report === 'by_supplier' && <SupplierTable data={data as unknown as SupplierData} />}
                 {report === 'debts' && <DebtsTable data={data as unknown as DebtsData} />}
                 {report === 'settlements' && <SettlementsTable data={data as unknown as SettlementsData} />}
+                {report === 'account_balances' && <AccountBalancesTable data={data as unknown as AccountBalancesData} />}
                 {report === 'payment_methods' && <PaymentMethodsTable data={data as unknown as PaymentMethodsData} />}
                 {report === 'refunds' && <RefundsTable data={data as unknown as RefundsData} />}
                 {report === 'cancellations' && <CancelTable data={data as unknown as CancelData} />}
@@ -839,6 +860,117 @@ function SettlementsTable({ data }: { data: SettlementsData }) {
             </tr>
           </tfoot>
         </table>
+      </div>
+    </div>
+  );
+}
+
+const MOVEMENT_LABELS: Record<string, string> = {
+  sale_deferred: 'Vente mise en compte',
+  sale_cancel: 'Annulation de vente',
+  return: 'Retour (crédit)',
+  settlement: 'Règlement',
+  correction: 'Correction manuelle',
+};
+
+function AccountBalancesTable({ data }: { data: AccountBalancesData }) {
+  const [open, setOpen] = useState<AccountBalanceRow | null>(null);
+  if (data.lines.length === 0) return <Empty />;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <span className="rounded-xl border border-border bg-gray-50 px-3 py-1.5 text-xs">
+          <span className="text-ink-soft">Dû par les clients</span>{' '}
+          <span className="font-semibold tabular-nums text-danger">{formatEUR(Math.abs(data.totals.owed))}</span>
+        </span>
+        <span className="rounded-xl border border-border bg-gray-50 px-3 py-1.5 text-xs">
+          <span className="text-ink-soft">Crédit en leur faveur</span>{' '}
+          <span className="font-semibold tabular-nums">{formatEUR(data.totals.credit)}</span>
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse">
+          <thead>
+            <tr className="text-[11px] uppercase tracking-wider text-ink-soft">
+              <Th sticky>Client</Th><Th>Téléphone</Th><Th>Email</Th>
+              <Th right>Solde</Th><Th>Dernier mouvement</Th><Th></Th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.lines.map((l) => (
+              <tr key={l.customer_id} className="border-t border-border hover:bg-gray-50/60">
+                <Td sticky>{l.customer ?? <span className="text-ink-soft">—</span>}</Td>
+                <Td>{l.phone ?? '—'}</Td>
+                <Td>{l.email ?? '—'}</Td>
+                <Td right tone={l.balance < 0 ? 'warning' : undefined} strong>{formatEUR(l.balance)}</Td>
+                <Td>{l.last_movement_at ? frDateTime(l.last_movement_at) : '—'}</Td>
+                <Td>
+                  <button className="btn-soft text-xs" onClick={() => setOpen(l)}>Historique</button>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {open && <CustomerMovementsModal row={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function CustomerMovementsModal({ row, onClose }: { row: AccountBalanceRow; onClose: () => void }) {
+  const [movements, setMovements] = useState<AccountMovementRow[] | null>(null);
+  useEffect(() => {
+    void fetch(`/api/customers/${row.customer_id}/account-movements`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setMovements(j?.movements ?? []));
+  }, [row.customer_id]);
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/30 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="card w-full max-w-3xl max-h-[85vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-1">
+          <h2 className="text-lg font-semibold">{row.customer ?? 'Client'}</h2>
+          <button onClick={onClose} aria-label="Fermer" className="h-9 w-9 grid place-items-center rounded-lg text-ink-soft hover:bg-gray-100">✕</button>
+        </div>
+        <p className="text-sm text-ink-soft mb-4">Solde actuel : <strong>{formatEUR(row.balance)}</strong></p>
+
+        {movements == null ? (
+          <p className="text-sm text-ink-soft">Chargement…</p>
+        ) : movements.length === 0 ? (
+          <p className="text-sm text-ink-soft">Aucun mouvement enregistré.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wider text-ink-soft">
+                  <Th sticky>Date</Th><Th>Type</Th><Th>Boutique</Th><Th>Par</Th>
+                  <Th>Détail</Th><Th right>Montant</Th><Th right>Solde après</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((m) => (
+                  <tr key={m.id} className="border-t border-border">
+                    <Td sticky>{frDateTime(m.created_at)}</Td>
+                    <Td>{MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}</Td>
+                    <Td>{m.store ?? '—'}</Td>
+                    <Td>{m.user_name ?? '—'}</Td>
+                    <Td>
+                      {m.method && <span>{PAYMENT_LABELS[m.method] ?? m.method}</span>}
+                      {m.reference && <span className="text-ink-soft"> · {m.reference}</span>}
+                      {m.receipt_number && <span className="text-ink-soft"> · {m.receipt_number}</span>}
+                      {m.invoice_number && <span className="text-ink-soft"> · {m.invoice_number}</span>}
+                      {m.reason && <span className="text-ink-soft"> · {m.reason}</span>}
+                    </Td>
+                    <Td right tone={m.amount_delta < 0 ? 'warning' : undefined} strong>
+                      {m.amount_delta > 0 ? '+' : ''}{formatEUR(m.amount_delta)}
+                    </Td>
+                    <Td right>{formatEUR(m.balance_after)}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1244,6 +1376,18 @@ function csvRows(report: Report, data: Record<string, unknown>): string[][] {
       rows.push([
         frDateTime(l.date), l.cashier ?? '', l.customer ?? '', l.store ?? '',
         PAYMENT_LABELS[l.method] ?? l.method, l.reference ?? '', n(l.amount),
+      ]);
+    }
+    return rows;
+  }
+
+  if (report === 'account_balances') {
+    const d = data as unknown as AccountBalancesData;
+    rows.push(['Client', 'Téléphone', 'Email', 'Solde', 'Dernier mouvement']);
+    for (const l of d.lines) {
+      rows.push([
+        l.customer ?? '', l.phone ?? '', l.email ?? '',
+        n(l.balance), l.last_movement_at ? frDateTime(l.last_movement_at) : '',
       ]);
     }
     return rows;
