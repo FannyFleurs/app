@@ -875,10 +875,21 @@ const MOVEMENT_LABELS: Record<string, string> = {
 
 function AccountBalancesTable({ data }: { data: AccountBalancesData }) {
   const [open, setOpen] = useState<AccountBalanceRow | null>(null);
+  const [q, setQ] = useState('');
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return data.lines;
+    return data.lines.filter((l) =>
+      l.customer?.toLowerCase().includes(needle) ||
+      l.phone?.includes(needle) ||
+      l.email?.toLowerCase().includes(needle),
+    );
+  }, [data.lines, q]);
+
   if (data.lines.length === 0) return <Empty />;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-xl border border-border bg-gray-50 px-3 py-1.5 text-xs">
           <span className="text-ink-soft">Dû par les clients</span>{' '}
           <span className="font-semibold tabular-nums text-danger">{formatEUR(Math.abs(data.totals.owed))}</span>
@@ -887,31 +898,40 @@ function AccountBalancesTable({ data }: { data: AccountBalancesData }) {
           <span className="text-ink-soft">Crédit en leur faveur</span>{' '}
           <span className="font-semibold tabular-nums">{formatEUR(data.totals.credit)}</span>
         </span>
+        <input
+          className="input h-9 ml-auto w-full max-w-[16rem] text-sm"
+          placeholder="Rechercher un client (nom, téléphone, email)…"
+          value={q} onChange={(e) => setQ(e.target.value)}
+        />
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="text-[11px] uppercase tracking-wider text-ink-soft">
-              <Th sticky>Client</Th><Th>Téléphone</Th><Th>Email</Th>
-              <Th right>Solde</Th><Th>Dernier mouvement</Th><Th></Th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.lines.map((l) => (
-              <tr key={l.customer_id} className="border-t border-border hover:bg-gray-50/60">
-                <Td sticky>{l.customer ?? <span className="text-ink-soft">—</span>}</Td>
-                <Td>{l.phone ?? '—'}</Td>
-                <Td>{l.email ?? '—'}</Td>
-                <Td right tone={l.balance < 0 ? 'warning' : undefined} strong>{formatEUR(l.balance)}</Td>
-                <Td>{l.last_movement_at ? frDateTime(l.last_movement_at) : '—'}</Td>
-                <Td>
-                  <button className="btn-soft text-xs" onClick={() => setOpen(l)}>Historique</button>
-                </Td>
+      {filtered.length === 0 ? (
+        <p className="text-sm text-ink-soft px-1">Aucun client ne correspond à « {q} ».</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wider text-ink-soft">
+                <Th sticky>Client</Th><Th>Téléphone</Th><Th>Email</Th>
+                <Th right>Solde</Th><Th>Dernier mouvement</Th><Th></Th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {filtered.map((l) => (
+                <tr key={l.customer_id} className="border-t border-border hover:bg-gray-50/60">
+                  <Td sticky>{l.customer ?? <span className="text-ink-soft">—</span>}</Td>
+                  <Td>{l.phone ?? '—'}</Td>
+                  <Td>{l.email ?? '—'}</Td>
+                  <Td right tone={l.balance < 0 ? 'warning' : undefined} strong>{formatEUR(l.balance)}</Td>
+                  <Td>{l.last_movement_at ? frDateTime(l.last_movement_at) : '—'}</Td>
+                  <Td>
+                    <button className="btn-soft text-xs" onClick={() => setOpen(l)}>Historique</button>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {open && <CustomerMovementsModal row={open} onClose={() => setOpen(null)} />}
     </div>
   );
