@@ -160,31 +160,47 @@ describe.skipIf(!hasDb)('Opérations commerciales — API', () => {
     expect(p.sales_total).toBe(4);
   });
 
-  it('applique la remise (taux par ligne, dates communes)', async () => {
+  it('applique la remise (taux par ligne, dates communes) et enregistre un lot d\'impression', async () => {
     const res = await patchPromo(new Request('https://x.test/api/products/promo', {
       method: 'PATCH',
       body: JSON.stringify({
+        store_id: storeId, op_name: 'SOLDES',
         starts_at: daysFromToday(-1), ends_at: daysFromToday(10),
         items: [{ product_id: inStockId, discount_pct: 30 }],
       }),
     }));
     expect(res.status).toBe(200);
+    const j = await res.json() as { batch_id: string };
     const { rows } = await query<{ discount_type: string; discount_value: string; discount_starts_at: string }>(
       `SELECT discount_type, discount_value::text, discount_starts_at::text FROM products WHERE id = $1`,
       [inStockId],
     );
     expect(rows[0]!.discount_type).toBe('percent');
     expect(Number(rows[0]!.discount_value)).toBe(30);
+
+    const batch = await query<{ op_name: string; store_id: string; status: string }>(
+      `SELECT op_name, store_id, status FROM commercial_operation_batches WHERE id = $1`, [j.batch_id],
+    );
+    expect(batch.rows[0]!.op_name).toBe('SOLDES');
+    expect(batch.rows[0]!.store_id).toBe(storeId);
+    expect(batch.rows[0]!.status).toBe('pending');
+    const batchItems = await query<{ product_id: string }>(
+      `SELECT product_id FROM commercial_operation_batch_items WHERE batch_id = $1`, [j.batch_id],
+    );
+    expect(batchItems.rows.map((r) => r.product_id)).toEqual([inStockId]);
   });
 
-  it('discount_pct=0 retire la remise', async () => {
-    await patchPromo(new Request('https://x.test/api/products/promo', {
+  it('discount_pct=0 retire la remise et ne crée pas de lot', async () => {
+    const res = await patchPromo(new Request('https://x.test/api/products/promo', {
       method: 'PATCH',
       body: JSON.stringify({
+        store_id: storeId, op_name: 'SOLDES',
         starts_at: daysFromToday(0), ends_at: daysFromToday(0),
         items: [{ product_id: inStockId, discount_pct: 0 }],
       }),
     }));
+    const j = await res.json() as { batch_id: string | null };
+    expect(j.batch_id).toBeNull();
     const { rows } = await query<{ discount_type: string | null }>(
       `SELECT discount_type FROM products WHERE id = $1`, [inStockId],
     );
@@ -195,6 +211,7 @@ describe.skipIf(!hasDb)('Opérations commerciales — API', () => {
     const res = await patchPromo(new Request('https://x.test/api/products/promo', {
       method: 'PATCH',
       body: JSON.stringify({
+        store_id: storeId, op_name: 'SOLDES',
         starts_at: daysFromToday(10), ends_at: daysFromToday(0),
         items: [{ product_id: inStockId, discount_pct: 20 }],
       }),
@@ -223,6 +240,7 @@ describe.skipIf(!hasDb)('Opérations commerciales — API', () => {
     const res = await patchPromo(new Request('https://x.test/api/products/promo', {
       method: 'PATCH',
       body: JSON.stringify({
+        store_id: storeId, op_name: 'SOLDES',
         starts_at: daysFromToday(0), ends_at: daysFromToday(1),
         items: [{ product_id: foreign.rows[0]!.id, discount_pct: 20 }],
       }),

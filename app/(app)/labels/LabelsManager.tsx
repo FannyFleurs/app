@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import PageHeader from '@/components/PageHeader';
 import { formatEUR } from '@/lib/services/money';
 import { buildLabelsDocument, openPrintWindow } from '@/lib/services/label-print';
+import { buildPromoLabelsDocument, PROMO_LABEL_DEFAULTS, type PromoLabelSettings } from '@/lib/services/promo-label-print';
 import { LABEL_DEFAULTS, type LabelSettings } from '@/lib/settings/label';
 import LabelPrintModal from '../products/LabelPrintModal';
 
@@ -22,7 +23,17 @@ interface LabelItem {
 
 interface BatchLine { product: LabelItem; qty: number }
 
-export default function LabelsManager() {
+interface Store { id: string; name: string }
+interface PromoBatch { id: string; op_name: string; starts_at: string; ends_at: string; created_at: string; item_count: number }
+
+function frDateShort(iso: string): string {
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+}
+
+export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
+  stores?: Store[]; defaultStoreId?: string; lockStoreId?: string | null;
+} = {}) {
   const [items, setItems] = useState<LabelItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -37,6 +48,53 @@ export default function LabelsManager() {
   // Imprimante CloudPRNT active (impression directe) : null si aucune.
   const [cloudPrinter, setCloudPrinter] = useState<string | null>(null);
   const [cloudMsg, setCloudMsg] = useState<string | null>(null);
+
+  // Lots d'opération commerciale en attente (migration 0112), enregistrés
+  // depuis le back-office — repris et imprimés ICI, sur l'imprimante reliée
+  // à CE poste de caisse.
+  const [promoStoreId, setPromoStoreId] = useState(defaultStoreId ?? '');
+  const [promoBatches, setPromoBatches] = useState<PromoBatch[]>([]);
+  const [promoCodeKind, setPromoCodeKind] = useState<'qr' | 'ean13'>('qr');
+  const [promoBusyId, setPromoBusyId] = useState<string | null>(null);
+  const [promoMsg, setPromoMsg] = useState<string | null>(null);
+
+  const loadPromoBatches = async (storeId: string) => {
+    if (!storeId) return;
+    const r = await fetch(`/api/products/promo/batches?store_id=${encodeURIComponent(storeId)}`, { cache: 'no-store' });
+    if (r.ok) setPromoBatches((await r.json()).batches ?? []);
+  };
+  useEffect(() => { void loadPromoBatches(promoStoreId); }, [promoStoreId]);
+
+  async function printPromoBatch(b: PromoBatch) {
+    setPromoBusyId(b.id); setPromoMsg(null);
+    try {
+      const r = await fetch(`/api/products/promo/batches/${b.id}`);
+      if (!r.ok) { setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
+      const j = await r.json() as {
+        batch: { op_name: string; starts_at: string; ends_at: string };
+        items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null }[];
+      };
+      const settings: PromoLabelSettings = {
+        ...PROMO_LABEL_DEFAULTS,
+        opName: j.batch.op_name,
+        dateLabel: `Du ${frDateShort(j.batch.starts_at)} au ${frDateShort(j.batch.ends_at)}`,
+        codeKind: promoCodeKind,
+      };
+      const entries = j.items.map((it) => ({
+        product: { name: it.name, barcode: it.barcode, sale_price_ttc: it.sale_price_ttc, discountPct: it.discount_pct },
+        qty: Math.max(1, Math.round(it.stock_qty ?? 1)),
+      }));
+      const doc = await buildPromoLabelsDocument(entries, settings);
+      openPrintWindow(doc);
+      await fetch(`/api/products/promo/batches/${b.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'printed' }),
+      });
+      await loadPromoBatches(promoStoreId);
+    } finally {
+      setPromoBusyId(null);
+    }
+  }
 
   useEffect(() => {
     void (async () => {
@@ -154,6 +212,49 @@ export default function LabelsManager() {
           subtitle="Imprimez une étiquette rapidement : recherche par nom, EAN ou référence, ou scan du code-barres."
         />
       </div>
+
+      {/* Opérations commerciales en attente (migration 0112) : préparées et
+          enregistrées depuis le back-office, imprimées ICI — sur l'imprimante
+          de CE poste. */}
+      {promoBatches.length > 0 && (
+        <div className="px-4 md:px-8 py-4 shrink-0 border-b border-border bg-amber-50/40">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="font-semibold text-sm">🏷 Opérations commerciales en attente d&apos;impression</div>
+            <div className="flex items-center gap-2">
+              {!lockStoreId && stores && stores.length > 1 && (
+                <select className="input h-8 text-xs" value={promoStoreId} onChange={(e) => setPromoStoreId(e.target.value)}>
+                  {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              )}
+              <div className="flex gap-1 text-xs">
+                {(['qr', 'ean13'] as const).map((k) => (
+                  <button key={k} type="button" onClick={() => setPromoCodeKind(k)}
+                    className={`rounded-full px-2 py-1 border ${promoCodeKind === k ? 'accent-bar text-white border-transparent' : 'bg-white border-border text-ink'}`}>
+                    {k === 'qr' ? 'QR' : 'EAN-13'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="mt-2 rounded-xl border border-border bg-white divide-y divide-border">
+            {promoBatches.map((b) => (
+              <div key={b.id} className="flex items-center gap-2 px-3 py-2">
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium text-sm uppercase text-danger">{b.op_name}</div>
+                  <div className="text-xs text-ink-soft">
+                    {b.item_count} article{b.item_count > 1 ? 's' : ''} · Du {frDateShort(b.starts_at)} au {frDateShort(b.ends_at)}
+                  </div>
+                </div>
+                <button className="btn-primary text-sm disabled:opacity-50" disabled={promoBusyId === b.id}
+                        onClick={() => void printPromoBatch(b)}>
+                  {promoBusyId === b.id ? 'Impression…' : '🖨 Imprimer'}
+                </button>
+              </div>
+            ))}
+          </div>
+          {promoMsg && <p className="mt-2 text-xs text-danger">{promoMsg}</p>}
+        </div>
+      )}
 
       {/* Impression rapide : scan continu → lot → impression groupée */}
       <div className="px-4 md:px-8 py-4 shrink-0 border-b border-border bg-bg/50">

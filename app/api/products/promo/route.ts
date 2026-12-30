@@ -124,6 +124,10 @@ export async function GET(req: Request) {
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const applySchema = z.object({
+  store_id: z.string().uuid(),
+  // Mot affiché dans le bandeau de l'étiquette (SOLDES, DÉSTOCKAGE…), saisi
+  // sur la page — l'outil sert à toute opération commerciale.
+  op_name: z.string().trim().min(1).max(40),
   starts_at: dateStr,
   ends_at: dateStr,
   items: z.array(z.object({
@@ -137,13 +141,18 @@ const applySchema = z.object({
  * Applique (ou retire, si discount_pct = 0) la remise ligne par ligne aux
  * articles cochés sur la page. Les dates sont communes à tout le lot — seul
  * le taux varie par article (voir migration 0111 pour l'effet en caisse).
+ *
+ * Enregistre aussi un LOT (migration 0112) pour les articles effectivement
+ * remisés : l'impression des étiquettes ne se fait pas ici, mais reprise
+ * depuis la caisse de la boutique concernée (imprimante physique), comme la
+ * page Étiquettes classique — jamais depuis l'ordinateur de back-office.
  */
 export async function PATCH(req: Request) {
   const g = await requirePermission('products.write');
   if ('response' in g) return g.response;
   const parsed = await parseJson(req, applySchema);
   if ('response' in parsed) return parsed.response;
-  const { starts_at, ends_at, items } = parsed.data;
+  const { store_id, op_name, starts_at, ends_at, items } = parsed.data;
 
   const ids = items.map((i) => i.product_id);
   const owned = await query<{ id: string }>(
@@ -153,7 +162,30 @@ export async function PATCH(req: Request) {
   const allowed = new Set(owned.rows.map((r) => r.id));
   if (items.some((i) => !allowed.has(i.product_id))) return jsonError('PRODUCT_NOT_FOUND', 404);
 
+  const store = await query<{ id: string }>(
+    `SELECT id FROM stores WHERE organization_id = $1 AND id = $2`,
+    [g.user.organizationId, store_id],
+  );
+  if (store.rowCount === 0) return jsonError('STORE_NOT_FOUND', 404);
+
+  let batchId: string | null = null;
   await withTransaction(async (client) => {
+    const discounted = items.filter((i) => i.discount_pct > 0);
+    if (discounted.length > 0) {
+      const batch = await client.query<{ id: string }>(
+        `INSERT INTO commercial_operation_batches
+           (organization_id, store_id, op_name, starts_at, ends_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [g.user.organizationId, store_id, op_name, starts_at, ends_at, g.user.id],
+      );
+      batchId = batch.rows[0]!.id;
+      for (const item of discounted) {
+        await client.query(
+          `INSERT INTO commercial_operation_batch_items (batch_id, product_id) VALUES ($1, $2)`,
+          [batchId, item.product_id],
+        );
+      }
+    }
     for (const item of items) {
       if (item.discount_pct <= 0) {
         await client.query(
@@ -180,8 +212,8 @@ export async function PATCH(req: Request) {
     userId: g.user.id,
     action: 'products.promo.apply',
     entityType: 'product',
-    payload: { starts_at, ends_at, count: items.length },
+    payload: { store_id, op_name, starts_at, ends_at, count: items.length, batch_id: batchId },
   });
 
-  return NextResponse.json({ ok: true, count: items.length });
+  return NextResponse.json({ ok: true, count: items.length, batch_id: batchId });
 }

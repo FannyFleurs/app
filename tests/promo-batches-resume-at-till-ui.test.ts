@@ -1,0 +1,54 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+/**
+ * Le back-office PRÉPARE et ENREGISTRE une opération commerciale, mais ne
+ * l'imprime jamais (l'imprimante d'étiquettes est reliée à la caisse, pas à
+ * l'ordinateur de back-office) — l'impression se REPREND depuis la page
+ * Étiquettes, au poste de caisse de la boutique concernée.
+ */
+describe('Lots d\'opération commerciale — préparer (back-office) / reprendre à la caisse', () => {
+  const promoClient = readFileSync('app/(app)/promotions/PromotionsClient.tsx', 'utf8');
+  const labelsManager = readFileSync('app/(app)/labels/LabelsManager.tsx', 'utf8');
+  const labelsPage = readFileSync('app/(app)/labels/page.tsx', 'utf8');
+
+  it('le back-office n\'imprime plus (pas de buildPromoLabelsDocument/openPrintWindow)', () => {
+    expect(promoClient).not.toMatch(/buildPromoLabelsDocument/);
+    expect(promoClient).not.toMatch(/openPrintWindow/);
+  });
+
+  it('le bouton du back-office dit "Enregistrer", pas "imprimer"', () => {
+    expect(promoClient).toMatch(/Enregistrement…['"]?\s*:\s*`Enregistrer/);
+  });
+
+  it('le PATCH du back-office envoie store_id et op_name (nécessaires au lot)', () => {
+    expect(promoClient).toMatch(/store_id:\s*storeId/);
+    expect(promoClient).toMatch(/op_name:\s*opName/);
+  });
+
+  it('le message après enregistrement renvoie vers la caisse, page Étiquettes', () => {
+    expect(promoClient).toMatch(/Reprenez l'impression des étiquettes depuis la caisse/);
+  });
+
+  it('LabelsManager.tsx reprend les lots en attente et les imprime avec le moteur promo', () => {
+    expect(labelsManager).toMatch(/\/api\/products\/promo\/batches/);
+    expect(labelsManager).toMatch(/buildPromoLabelsDocument/);
+    expect(labelsManager).toMatch(/openPrintWindow/);
+  });
+
+  it('marque le lot imprimé après impression (PATCH status: printed)', () => {
+    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const fn = labelsManager.slice(idx, idx + 1600);
+    expect(fn).toMatch(/method:\s*'PATCH'/);
+    expect(fn).toMatch(/status:\s*'printed'/);
+  });
+
+  it('LabelsManager accepte stores/defaultStoreId/lockStoreId (boutique du poste)', () => {
+    expect(labelsManager).toMatch(/stores\?:\s*Store\[\];\s*defaultStoreId\?:\s*string;\s*lockStoreId\?:\s*string \| null/);
+  });
+
+  it('la page Étiquettes résout la boutique du poste via resolveDeviceStoreId', () => {
+    expect(labelsPage).toMatch(/resolveDeviceStoreId/);
+    expect(labelsPage).toMatch(/lockStoreId=\{lockStoreId\}/);
+  });
+});

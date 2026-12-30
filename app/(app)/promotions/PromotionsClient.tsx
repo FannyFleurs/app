@@ -4,9 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PageHeader from '@/components/PageHeader';
 import DateRangePicker from '@/components/DateRangePicker';
 import { formatEUR } from '@/lib/services/money';
-import { openPrintWindow } from '@/lib/services/label-print';
 import {
-  promoLabelHtml, buildPromoLabelsDocument, PROMO_LABEL_DEFAULTS,
+  promoLabelHtml, PROMO_LABEL_DEFAULTS,
   type PromoLabelProduct, type PromoLabelSettings,
 } from '@/lib/services/promo-label-print';
 
@@ -157,7 +156,11 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedRows, opName, dateLabel, codeKind]);
 
-  async function applyAndPrint() {
+  // N'imprime JAMAIS depuis ce poste : l'imprimante d'étiquettes est reliée
+  // à la caisse, pas à l'ordinateur de back-office (même principe que la
+  // page Étiquettes classique). On enregistre seulement la remise et un lot
+  // à reprendre depuis la caisse de LA boutique concernée.
+  async function save() {
     if (selectedRows.length === 0) return;
     setBusy(true); setError(null);
     try {
@@ -165,6 +168,8 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          store_id: storeId,
+          op_name: opName,
           starts_at: startsAt,
           ends_at: endsAt,
           items: selectedRows.map((r) => ({ product_id: r.id, discount_pct: r.discountPct })),
@@ -172,18 +177,12 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        setError(j.error === 'DATE_RANGE_INVALID' ? 'La date de fin doit être après la date de début.' : 'Échec de l\'application.');
+        setError(j.error === 'DATE_RANGE_INVALID' ? 'La date de fin doit être après la date de début.' : 'Échec de l\'enregistrement.');
         return;
       }
-      const settings: PromoLabelSettings = { ...PROMO_LABEL_DEFAULTS, opName, dateLabel, codeKind };
-      const entries = selectedRows.map((r) => ({
-        product: { name: r.name, barcode: r.barcode, sale_price_ttc: r.sale_price_ttc, discountPct: r.discountPct },
-        qty: Math.max(1, Math.round(r.stock_qty ?? 1)),
-      }));
-      const doc = await buildPromoLabelsDocument(entries, settings);
-      openPrintWindow(doc);
-      setToast(`Remise appliquée et ${entries.reduce((s, e) => s + e.qty, 0)} étiquette(s) envoyée(s) à l'impression.`);
-      setTimeout(() => setToast(null), 4000);
+      const storeName = stores.find((s) => s.id === storeId)?.name ?? 'la boutique';
+      setToast(`Remise enregistrée. Reprenez l'impression des étiquettes depuis la caisse de ${storeName} (page Étiquettes).`);
+      setTimeout(() => setToast(null), 6000);
       await loadItems();
     } finally {
       setBusy(false);
@@ -196,14 +195,14 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
     <div className="p-6 md:p-8 space-y-5">
       <PageHeader
         title="Opérations commerciales"
-        subtitle="Soldes, déstockage, promotion ponctuelle… Sélectionnez par catégorie les articles en stock, réglez la remise ligne par ligne, puis imprimez les étiquettes (une par unité en stock)."
+        subtitle="Soldes, déstockage, promotion ponctuelle… Sélectionnez par catégorie les articles en stock, réglez la remise ligne par ligne, puis enregistrez : l'impression des étiquettes (une par unité en stock) se reprend ensuite depuis la caisse de la boutique, page Étiquettes."
         actions={
           <button
             className="btn-primary disabled:opacity-50"
             disabled={busy || selectedRows.length === 0}
-            onClick={() => void applyAndPrint()}
+            onClick={() => void save()}
           >
-            {busy ? 'Application…' : `🖨 Appliquer et imprimer (${totalLabelsToPrint})`}
+            {busy ? 'Enregistrement…' : `Enregistrer (${selectedRows.length} article${selectedRows.length > 1 ? 's' : ''}, ${totalLabelsToPrint} étiquette${totalLabelsToPrint > 1 ? 's' : ''})`}
           </button>
         }
       />
