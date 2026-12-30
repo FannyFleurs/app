@@ -38,9 +38,33 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
 
   it('marque le lot imprimé après impression (PATCH status: printed)', () => {
     const idx = labelsManager.indexOf('async function printPromoBatch');
-    const fn = labelsManager.slice(idx, idx + 1600);
+    const end = labelsManager.indexOf('\n  }', idx);
+    const fn = labelsManager.slice(idx, end);
     expect(fn).toMatch(/method:\s*'PATCH'/);
     expect(fn).toMatch(/status:\s*'printed'/);
+  });
+
+  it('ouvre la fenêtre AVANT tout await (sinon la plupart des navigateurs bloquent le popup sans prévenir, et le lot repart quand même marqué imprimé)', () => {
+    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const end = labelsManager.indexOf('\n  }', idx);
+    const fn = labelsManager.slice(idx, end);
+    const openIdx = fn.indexOf("window.open('', '_blank'");
+    const firstAwaitIdx = fn.indexOf('await fetch(');
+    expect(openIdx).toBeGreaterThan(-1);
+    expect(firstAwaitIdx).toBeGreaterThan(-1);
+    expect(openIdx).toBeLessThan(firstAwaitIdx);
+  });
+
+  it('popup bloquée (window.open renvoie null) : message clair, PAS de marquage "imprimé"', () => {
+    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const end = labelsManager.indexOf('\n  }', idx);
+    const fn = labelsManager.slice(idx, end);
+    const ifNullIdx = fn.indexOf('if (!win)');
+    expect(ifNullIdx).toBeGreaterThan(-1);
+    const guardBlock = fn.slice(ifNullIdx, fn.indexOf('try {', ifNullIdx));
+    expect(guardBlock).toMatch(/bloquée par le navigateur/);
+    expect(guardBlock).toMatch(/return;/);
+    expect(guardBlock).not.toMatch(/status:\s*'printed'/);
   });
 
   it('LabelsManager accepte stores/defaultStoreId/lockStoreId (boutique du poste)', () => {

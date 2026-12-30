@@ -67,9 +67,19 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
 
   async function printPromoBatch(b: PromoBatch) {
     setPromoBusyId(b.id); setPromoMsg(null);
+    // Ouverte ICI, AVANT tout await : passé le premier await, l'appel n'est
+    // plus rattaché au clic (geste utilisateur) et la plupart des
+    // navigateurs bloquent le popup SANS prévenir — le clic semblait alors
+    // n'avoir rien fait, et le lot repartait quand même marqué imprimé.
+    const win = window.open('', '_blank', 'width=420,height=640');
+    if (!win) {
+      setPromoMsg('Fenêtre d\'impression bloquée par le navigateur — autorisez les popups pour ce site, puis réessayez.');
+      setPromoBusyId(null);
+      return;
+    }
     try {
       const r = await fetch(`/api/products/promo/batches/${b.id}`);
-      if (!r.ok) { setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
+      if (!r.ok) { win.close(); setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
       const j = await r.json() as {
         batch: { op_name: string; starts_at: string; ends_at: string };
         items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null }[];
@@ -85,7 +95,9 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
         qty: Math.max(1, Math.round(it.stock_qty ?? 1)),
       }));
       const doc = await buildPromoLabelsDocument(entries, settings);
-      openPrintWindow(doc);
+      win.document.open();
+      win.document.write(doc);
+      win.document.close();
       await fetch(`/api/products/promo/batches/${b.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'printed' }),
