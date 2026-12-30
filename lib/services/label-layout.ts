@@ -115,7 +115,7 @@ export function estimateWidthMm(text: string, fontMm: number, bold: boolean): nu
  * Découpe un texte en au plus `maxLines` lignes tenant dans `maxWidthMm`.
  * Renvoie null si ça ne tient pas — l'appelant réduit alors la police.
  */
-function wrap(text: string, fontMm: number, bold: boolean, maxWidthMm: number, maxLines: number): string[] | null {
+export function wrap(text: string, fontMm: number, bold: boolean, maxWidthMm: number, maxLines: number): string[] | null {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const lines: string[] = [];

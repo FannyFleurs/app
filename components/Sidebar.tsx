@@ -58,6 +58,9 @@ export const SIDEBAR_ITEMS: SidebarItem[] = [
   // Imprimée depuis un ordinateur relié à une imprimante classique (pas le
   // poste de caisse) : outil de back-office, pas un geste de caisse.
   { href: '/price-signs',  label: 'Affiches prix',        icon: 'print',        group: 'Catalogue',perm: 'products.read', boOnly: true },
+  // Modifie le prix (remise) des articles : outil de back-office, pas un
+  // geste de caisse — imprime ensuite les étiquettes depuis cet ordinateur.
+  { href: '/promotions',   label: 'Opérations commerciales', icon: 'discount',   group: 'Catalogue',perm: 'products.write', boOnly: true },
   { href: '/suppliers',    label: 'Fournisseurs',         icon: 'truck',        group: 'Catalogue',perm: 'products.read' },
   { href: '/stock',        label: 'Stock',                icon: 'stock',        group: 'Catalogue',perm: 'products.read' },
   { href: '/stock/transfer', label: 'Transfert stock',    icon: 'transfer',     group: 'Catalogue',perm: 'stock.adjust' },

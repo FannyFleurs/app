@@ -265,9 +265,29 @@ export async function GET(req: Request) {
     ? `p.supplier_id, sup.name AS supplier_name`
     : `NULL AS supplier_id, NULL AS supplier_name`;
   const supplierJoin = hasSupplier ? `LEFT JOIN suppliers sup ON sup.id = p.supplier_id` : '';
-  const discountCols = (await hasDiscountColumns())
-    ? `p.discount_type, p.discount_value`
-    : `NULL AS discount_type, NULL AS discount_value`;
+  // Remise article (migration 0039) : prise en compte seulement si aucune
+  // période n'est renseignée (remise ponctuelle, comportement historique) ou
+  // si la date du jour y est comprise (migration 0111 — opération préparée à
+  // l'avance, ex. Soldes, qui ne doit s'appliquer qu'à partir de son début et
+  // plus après sa fin, sans intervention manuelle). Nulle en dehors de sa
+  // période : le reste du code (caisse, étiquettes) n'a rien à changer, il
+  // ignore déjà discount_type/discount_value absents.
+  let discountCols = `NULL AS discount_type, NULL AS discount_value`;
+  if (await hasDiscountColumns()) {
+    if (await hasProductColumn('discount_starts_at')) {
+      params.push(todayParis());
+      const dateIdx = params.length;
+      discountCols = `
+        CASE WHEN (p.discount_starts_at IS NULL AND p.discount_ends_at IS NULL)
+                  OR $${dateIdx}::date BETWEEN p.discount_starts_at AND p.discount_ends_at
+             THEN p.discount_type ELSE NULL END AS discount_type,
+        CASE WHEN (p.discount_starts_at IS NULL AND p.discount_ends_at IS NULL)
+                  OR $${dateIdx}::date BETWEEN p.discount_starts_at AND p.discount_ends_at
+             THEN p.discount_value ELSE NULL END AS discount_value`;
+    } else {
+      discountCols = `p.discount_type, p.discount_value`;
+    }
+  }
   const extraBarcodesCol = (await hasProductColumn('extra_barcodes'))
     ? `p.extra_barcodes`
     : `'{}'::text[] AS extra_barcodes`;
