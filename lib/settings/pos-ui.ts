@@ -109,6 +109,13 @@ export interface PosUiSettings {
   show_tax_badge: boolean;
   /** Bulle de stock dans le coin bas-droit de la tuile (si l'article suit son stock). */
   show_stock: boolean;
+  /**
+   * Bouton "Imprimer le ticket Z" sur l'écran de clôture (réimpression
+   * manuelle). Masqué par défaut : les tickets de prélèvement/Z s'impriment
+   * déjà automatiquement selon Réglages → Ticket, ce bouton manuel n'est
+   * utile qu'à certaines boutiques.
+   */
+  show_z_print_button: boolean;
   opening_float_mode: OpeningFloatMode;
   opening_float_amount: number;
   loyalty: LoyaltySettings;
@@ -159,6 +166,7 @@ export const POS_UI_DEFAULTS: PosUiSettings = {
   show_price: true,
   show_tax_badge: true,
   show_stock: true,
+  show_z_print_button: false,
   opening_float_mode: 'manual',
   opening_float_amount: 0,
   loyalty: {

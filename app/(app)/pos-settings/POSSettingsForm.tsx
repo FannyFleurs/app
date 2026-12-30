@@ -540,6 +540,18 @@ export default function POSSettingsForm({
         </Section>
 
         <Section
+          title="Clôture de caisse"
+          description="Les tickets de clôture (Z, prélèvement) s'impriment déjà automatiquement selon Réglages → Ticket. Masqué par défaut."
+        >
+          <Toggle
+            label="Afficher le bouton « Imprimer le ticket Z » sur l'écran de clôture"
+            checked={settings.show_z_print_button}
+            onChange={(v) => patch('show_z_print_button', v)}
+            disabled={!canWrite}
+          />
+        </Section>
+
+        <Section
           title="Déconnexion automatique"
           description="Comportement de fermeture de la session utilisateur. Réglage PROPRE À CHAQUE BOUTIQUE — contrairement au reste de cette page, changer le mode ici n'affecte que la boutique sélectionnée. L'écran de reconnexion (code PIN) reste inchangé."
         >

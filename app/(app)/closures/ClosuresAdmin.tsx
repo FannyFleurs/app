@@ -58,7 +58,7 @@ interface PreviewData {
 interface Store { id: string; name: string }
 interface Register { id: string; store_id: string; code: string; name: string }
 
-export default function ClosuresAdmin({ stores, registers, defaultStoreId, initialPreview, userName }: {
+export default function ClosuresAdmin({ stores, registers, defaultStoreId, initialPreview, userName, showZPrintButton }: {
   stores: Store[]; registers: Register[];
   /** Boutique du poste (rendu serveur). */
   defaultStoreId?: string;
@@ -66,6 +66,8 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
   initialPreview?: PreviewData | null;
   /** Nom de l'utilisateur qui clôture (affiché sur l'écran de validation). */
   userName?: string;
+  /** Réglages Caisse → Clôture de caisse. Masqué par défaut. */
+  showZPrintButton?: boolean;
 }) {
   const [storeId, setStoreId] = useState(defaultStoreId || stores[0]?.id || '');
 
@@ -530,15 +532,17 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
           {error && <div className="mt-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
 
           <div className="mt-6 flex flex-col sm:flex-row items-stretch justify-center gap-3">
-            <button
-              onClick={() => void printZ(sealed.id)}
-              className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl border border-border bg-white text-ink font-medium hover:bg-gray-50"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 9V3h12v6" /><rect x="4" y="9" width="16" height="7" rx="1.5" /><path d="M7 16h10v5H7z" />
-              </svg>
-              Imprimer le ticket Z
-            </button>
+            {showZPrintButton && (
+              <button
+                onClick={() => void printZ(sealed.id)}
+                className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl border border-border bg-white text-ink font-medium hover:bg-gray-50"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 9V3h12v6" /><rect x="4" y="9" width="16" height="7" rx="1.5" /><path d="M7 16h10v5H7z" />
+                </svg>
+                Imprimer le ticket Z
+              </button>
+            )}
             <button
               onClick={() => void closeSession()}
               className="inline-flex items-center justify-center gap-2 h-12 px-6 rounded-xl text-white font-semibold hover:opacity-90"
@@ -676,9 +680,11 @@ export default function ClosuresAdmin({ stores, registers, defaultStoreId, initi
           {sealedResult && (
             <div className="rounded-xl bg-success/10 px-4 py-2.5 text-sm text-success flex items-center justify-between gap-3 shrink-0">
               <span>✓ Journée clôturée.</span>
-              <button onClick={() => void printZ(sealedResult.id)} className="btn-primary text-sm">
-                Imprimer le Z
-              </button>
+              {showZPrintButton && (
+                <button onClick={() => void printZ(sealedResult.id)} className="btn-primary text-sm">
+                  Imprimer le Z
+                </button>
+              )}
             </div>
           )}
 

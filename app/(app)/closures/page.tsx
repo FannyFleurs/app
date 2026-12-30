@@ -3,6 +3,7 @@ import { userCan } from '@/lib/auth/permissions';
 import { query } from '@/lib/db/client';
 import { resolveDeviceStoreId } from '@/lib/pos/current-store';
 import { computeClosurePreview } from '@/lib/services/closure-preview';
+import { mergeWithDefaults, POS_UI_KEY, type PosUiSettings } from '@/lib/settings/pos-ui';
 import ClosuresAdmin from './ClosuresAdmin';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +43,12 @@ export default async function ClosuresPage({
   // client à peindre après coup, qui restait bloqué sur certains desktop).
   const initialPreview = defaultStoreId ? await computeClosurePreview(defaultStoreId, today) : null;
 
+  const posUi = await query<{ value: Partial<PosUiSettings> }>(
+    `SELECT value FROM settings WHERE organization_id = $1 AND key = $2`,
+    [user.organizationId, POS_UI_KEY],
+  );
+  const showZPrintButton = mergeWithDefaults(posUi.rows[0]?.value ?? null).show_z_print_button;
+
   return (
     <ClosuresAdmin
       stores={stores.rows}
@@ -49,6 +56,7 @@ export default async function ClosuresPage({
       defaultStoreId={defaultStoreId}
       initialPreview={initialPreview}
       userName={user.fullName}
+      showZPrintButton={showZPrintButton}
     />
   );
 }
