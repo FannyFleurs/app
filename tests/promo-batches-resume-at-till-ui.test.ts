@@ -36,16 +36,16 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
     expect(labelsManager).toMatch(/openPrintWindow/);
   });
 
-  it('marque le lot imprimé après impression (PATCH status: printed)', () => {
-    const idx = labelsManager.indexOf('async function printPromoBatch');
+  it('marque la catégorie imprimée après impression (PATCH category_id)', () => {
+    const idx = labelsManager.indexOf('async function printPromoCategory');
     const end = labelsManager.indexOf('\n  }', idx);
     const fn = labelsManager.slice(idx, end);
     expect(fn).toMatch(/method:\s*'PATCH'/);
-    expect(fn).toMatch(/status:\s*'printed'/);
+    expect(fn).toMatch(/category_id:\s*cat\.category_id/);
   });
 
   it('ouvre la fenêtre AVANT tout await (sinon la plupart des navigateurs bloquent le popup sans prévenir, et le lot repart quand même marqué imprimé)', () => {
-    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const idx = labelsManager.indexOf('async function printPromoCategory');
     const end = labelsManager.indexOf('\n  }', idx);
     const fn = labelsManager.slice(idx, end);
     const openIdx = fn.indexOf("window.open('', '_blank'");
@@ -56,7 +56,7 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
   });
 
   it('popup bloquée (window.open renvoie null) : message clair, PAS de marquage "imprimé"', () => {
-    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const idx = labelsManager.indexOf('async function printPromoCategory');
     const end = labelsManager.indexOf('\n  }', idx);
     const fn = labelsManager.slice(idx, end);
     const ifNullIdx = fn.indexOf('if (!promoCloudPrinter && !win)');
@@ -64,11 +64,11 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
     const guardBlock = fn.slice(ifNullIdx, fn.indexOf('try {', ifNullIdx));
     expect(guardBlock).toMatch(/bloquée par le navigateur/);
     expect(guardBlock).toMatch(/return;/);
-    expect(guardBlock).not.toMatch(/status:\s*'printed'/);
+    expect(guardBlock).not.toMatch(/category_id:\s*cat\.category_id/);
   });
 
   it('une imprimante CloudPRNT configurée pour la boutique est utilisée en priorité (pas de fenêtre de navigateur)', () => {
-    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const idx = labelsManager.indexOf('async function printPromoCategory');
     const end = labelsManager.indexOf('\n  }', idx);
     const fn = labelsManager.slice(idx, end);
     expect(fn).toMatch(/\/api\/cloudprnt\/print-promo-labels/);
@@ -82,5 +82,10 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
   it('la page Étiquettes résout la boutique du poste via resolveDeviceStoreId', () => {
     expect(labelsPage).toMatch(/resolveDeviceStoreId/);
     expect(labelsPage).toMatch(/lockStoreId=\{lockStoreId\}/);
+  });
+
+  it('imprime CATÉGORIE PAR CATÉGORIE, pas tout le lot d\'un coup (retour terrain)', () => {
+    expect(labelsManager).toMatch(/b\.categories\.map\(/);
+    expect(labelsManager).not.toMatch(/async function printPromoBatch\b/);
   });
 });

@@ -36,9 +36,13 @@ export async function GET(req: Request) {
     where += ` AND p.category_id = $${params.length}`;
   }
   if (inStockOnly) {
-    where += ` AND (p.track_stock = FALSE OR EXISTS (
+    // Un article qui ne suit pas son stock n'a pas de quantité CONFIRMÉE —
+    // on ne peut pas affirmer qu'il est en stock, donc on ne l'inclut pas
+    // (l'inverse avait pour effet d'inviter à solder des articles pour
+    // lesquels on ignore s'il en reste).
+    where += ` AND EXISTS (
       SELECT 1 FROM stock_levels sl WHERE sl.store_id = $2 AND sl.product_id = p.id AND sl.quantity > 0
-    ))`;
+    )`;
   }
 
   const { rows: products } = await query<{

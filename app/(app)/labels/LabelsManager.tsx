@@ -24,7 +24,8 @@ interface LabelItem {
 interface BatchLine { product: LabelItem; qty: number }
 
 interface Store { id: string; name: string }
-interface PromoBatch { id: string; op_name: string; starts_at: string; ends_at: string; created_at: string; item_count: number }
+interface PromoCategory { category_id: string | null; category_name: string; item_count: number }
+interface PromoBatch { id: string; op_name: string; starts_at: string; ends_at: string; created_at: string; categories: PromoCategory[] }
 
 function frDateShort(iso: string): string {
   const [, m, d] = iso.split('-');
@@ -74,8 +75,11 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
   };
   useEffect(() => { void loadPromoBatches(promoStoreId); }, [promoStoreId]);
 
-  async function printPromoBatch(b: PromoBatch) {
-    setPromoBusyId(b.id); setPromoMsg(null);
+  // Imprime UNE catégorie d'un lot (migration 0113) — jamais tout le lot
+  // d'un coup, pour pouvoir coller les étiquettes catégorie par catégorie.
+  async function printPromoCategory(b: PromoBatch, cat: PromoCategory) {
+    const busyKey = `${b.id}:${cat.category_id ?? 'none'}`;
+    setPromoBusyId(busyKey); setPromoMsg(null);
     // Si AUCUNE imprimante CloudPRNT n'est configurée pour cette boutique, on
     // retombe sur la fenêtre de navigateur — ouverte ICI, AVANT tout await :
     // passé le premier await, l'appel n'est plus rattaché au clic (geste
@@ -93,14 +97,17 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
       if (!r.ok) { win?.close(); setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
       const j = await r.json() as {
         batch: { op_name: string; starts_at: string; ends_at: string };
-        items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null }[];
+        items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null; category_id: string | null }[];
       };
+      const catItems = j.items.filter((it) => it.category_id === cat.category_id);
+      if (catItems.length === 0) { win?.close(); setPromoMsg('Déjà imprimé (par un autre poste ?).'); await loadPromoBatches(promoStoreId); return; }
+
       const opSettings = {
         opName: j.batch.op_name,
         dateLabel: `Du ${frDateShort(j.batch.starts_at)} au ${frDateShort(j.batch.ends_at)}`,
         codeKind: promoCodeKind,
       };
-      const entries = j.items.map((it) => ({
+      const entries = catItems.map((it) => ({
         product: { name: it.name, barcode: it.barcode, sale_price_ttc: it.sale_price_ttc, discountPct: it.discount_pct },
         qty: Math.max(1, Math.round(it.stock_qty ?? 1)),
       }));
@@ -135,7 +142,7 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
 
       await fetch(`/api/products/promo/batches/${b.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'printed' }),
+        body: JSON.stringify({ category_id: cat.category_id }),
       });
       await loadPromoBatches(promoStoreId);
     } finally {
@@ -285,17 +292,34 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
           </div>
           <div className="mt-2 rounded-xl border border-border bg-white divide-y divide-border">
             {promoBatches.map((b) => (
-              <div key={b.id} className="flex items-center gap-2 px-3 py-2">
-                <div className="flex-1 min-w-0">
-                  <div className="font-medium text-sm uppercase text-danger">{b.op_name}</div>
-                  <div className="text-xs text-ink-soft">
-                    {b.item_count} article{b.item_count > 1 ? 's' : ''} · Du {frDateShort(b.starts_at)} au {frDateShort(b.ends_at)}
-                  </div>
+              <div key={b.id} className="px-3 py-2">
+                <div className="font-medium text-sm uppercase text-danger">
+                  {b.op_name}
+                  <span className="ml-2 text-xs font-normal normal-case text-ink-soft">
+                    Du {frDateShort(b.starts_at)} au {frDateShort(b.ends_at)}
+                  </span>
                 </div>
-                <button className="btn-primary text-sm disabled:opacity-50" disabled={promoBusyId === b.id}
-                        onClick={() => void printPromoBatch(b)}>
-                  {promoBusyId === b.id ? 'Impression…' : '🖨 Imprimer'}
-                </button>
+                {/* Catégorie par catégorie : jamais tout le lot d'un coup — pour
+                    coller les étiquettes au fur et à mesure, rayon par rayon. */}
+                <div className="mt-1.5 space-y-1">
+                  {b.categories.map((cat) => {
+                    const busyKey = `${b.id}:${cat.category_id ?? 'none'}`;
+                    return (
+                      <div key={busyKey} className="flex items-center gap-2">
+                        <div className="flex-1 min-w-0 text-sm">
+                          {cat.category_name}
+                          <span className="ml-1.5 text-xs text-ink-soft">
+                            {cat.item_count} article{cat.item_count > 1 ? 's' : ''}
+                          </span>
+                        </div>
+                        <button className="btn-primary text-xs disabled:opacity-50" disabled={promoBusyId === busyKey}
+                                onClick={() => void printPromoCategory(b, cat)}>
+                          {promoBusyId === busyKey ? 'Impression…' : '🖨 Imprimer'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>

@@ -129,17 +129,18 @@ describe.skipIf(!hasDb)('Opérations commerciales — API', () => {
     expect(items.some((i) => i.id === inStockId)).toBe(true);
   });
 
-  it('en_stock_only=1 (défaut) : exclut l\'article à stock 0, garde l\'article non suivi', async () => {
+  it('en_stock_only=1 (défaut) : exclut l\'article à stock 0 ET l\'article non suivi (quantité non confirmée)', async () => {
     const res = await getPromo(new Request(`https://x.test/api/products/promo?store_id=${storeId}&category_id=${categoryId}`));
     const { items } = await res.json() as { items: { id: string }[] };
     expect(items.some((i) => i.id === outOfStockId)).toBe(false);
-    expect(items.some((i) => i.id === untrackedId)).toBe(true);
+    expect(items.some((i) => i.id === untrackedId)).toBe(false);
     expect(items.some((i) => i.id === inStockId)).toBe(true);
   });
 
-  it('in_stock_only=0 : inclut aussi l\'article épuisé', async () => {
+  it('in_stock_only=0 : inclut aussi l\'article épuisé et l\'article non suivi', async () => {
     const res = await getPromo(new Request(`https://x.test/api/products/promo?store_id=${storeId}&category_id=${categoryId}&in_stock_only=0`));
     const { items } = await res.json() as { items: { id: string }[] };
+    expect(items.some((i) => i.id === untrackedId)).toBe(true);
     expect(items.some((i) => i.id === outOfStockId)).toBe(true);
   });
 
