@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { parseJson } from '@/lib/validation/api';
+import { mergeLabelDefaults, LABEL_KEY } from '@/lib/settings/label';
+import { PRINTABLE_HEIGHT_MM } from '@/lib/services/cloudprnt/starprnt';
 import { buildPromoLabelsStarPrnt, countPromoLabels, PROMO_STARPRNT_CONTENT_TYPE } from '@/lib/services/cloudprnt/promo-starprnt';
 import { resolveLabelPrinter, enqueueJob } from '@/lib/services/cloudprnt/queue';
 import type { PromoLabelSettings } from '@/lib/services/promo-label-print';
@@ -20,7 +23,6 @@ const schema = z.object({
   entries: z.array(z.object({ product: productSchema, qty: z.number().int().min(1).max(200) })).min(1),
   store_id: z.string().uuid().nullable().optional(),
   settings: z.object({
-    widthMm: z.number(), heightMm: z.number(),
     opName: z.string().min(1).max(40),
     dateLabel: z.string().min(1).max(40),
     codeKind: z.enum(['qr', 'ean13']),
@@ -42,7 +44,22 @@ export async function POST(req: Request) {
   const printer = await resolveLabelPrinter(g.user.organizationId, parsed.data.store_id ?? null);
   if (!printer) return NextResponse.json({ error: 'NO_PRINTER' }, { status: 409 });
 
-  const settings = parsed.data.settings as PromoLabelSettings;
+  // Dimensions du rouleau réellement en service (Réglages → Étiquettes),
+  // JAMAIS celles envoyées par le client : la largeur vient du réglage de
+  // l'organisation, la hauteur est TOUJOURS la hauteur réellement imprimable
+  // du format à marque noire (migration starprnt.ts), pas la hauteur
+  // "logique" du gabarit — un format plus haut (30 mm) sur un rouleau au pas
+  // de 25 mm déborde sur l'étiquette suivante, ce qui s'est produit en vrai.
+  const st = await query<{ value: unknown }>(
+    `SELECT value FROM settings WHERE organization_id = $1 AND key = $2`,
+    [g.user.organizationId, LABEL_KEY],
+  );
+  const shopSettings = mergeLabelDefaults((st.rows[0]?.value as Record<string, unknown>) ?? null);
+  const settings: PromoLabelSettings = {
+    ...parsed.data.settings,
+    widthMm: shopSettings.width_mm,
+    heightMm: PRINTABLE_HEIGHT_MM,
+  };
   const entries = parsed.data.entries.map((e) => ({
     product: { ...e.product, barcode: e.product.barcode ?? null },
     qty: e.qty,

@@ -5,7 +5,7 @@ import PageHeader from '@/components/PageHeader';
 import DateRangePicker from '@/components/DateRangePicker';
 import { formatEUR } from '@/lib/services/money';
 import {
-  promoLabelHtml, PROMO_LABEL_DEFAULTS,
+  promoLabelHtml,
   type PromoLabelProduct, type PromoLabelSettings,
 } from '@/lib/services/promo-label-print';
 
@@ -59,6 +59,10 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
   const [startsAt, setStartsAt] = useState(todayIso());
   const [endsAt, setEndsAt] = useState(addDaysIso(todayIso(), 30));
   const [codeKind, setCodeKind] = useState<'qr' | 'ean13'>('qr');
+  // Dimensions réellement réglées (Réglages → Étiquettes) : l'aperçu doit
+  // montrer le format qui imprimera réellement, pas un gabarit par défaut
+  // arbitraire — l'impression se fait depuis la caisse, voir /labels.
+  const [labelSize, setLabelSize] = useState({ width_mm: 50, height_mm: 30 });
 
   const [items, setItems] = useState<ApiItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,6 +79,16 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
       if (r.ok) setCategories((await r.json()).categories ?? []);
     })();
   }, [storeId]);
+
+  useEffect(() => {
+    void (async () => {
+      const r = await fetch('/api/settings/labels');
+      if (r.ok) {
+        const s = (await r.json()).settings as { width_mm: number; height_mm: number };
+        setLabelSize({ width_mm: s.width_mm, height_mm: s.height_mm });
+      }
+    })();
+  }, []);
 
   const loadItems = useCallback(async () => {
     if (!storeId) return;
@@ -141,7 +155,9 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
     const seq = ++previewSeq.current;
     const t = setTimeout(() => {
       void (async () => {
-        const settings: PromoLabelSettings = { ...PROMO_LABEL_DEFAULTS, opName, dateLabel, codeKind };
+        const settings: PromoLabelSettings = {
+          widthMm: labelSize.width_mm, heightMm: labelSize.height_mm, opName, dateLabel, codeKind,
+        };
         const entries = await Promise.all(selectedRows.map(async (r) => {
           const product: PromoLabelProduct = {
             name: r.name, barcode: r.barcode, sale_price_ttc: r.sale_price_ttc, discountPct: r.discountPct,
@@ -154,7 +170,7 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
     }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRows, opName, dateLabel, codeKind]);
+  }, [selectedRows, opName, dateLabel, codeKind, labelSize]);
 
   // N'imprime JAMAIS depuis ce poste : l'imprimante d'étiquettes est reliée
   // à la caisse, pas à l'ordinateur de back-office (même principe que la

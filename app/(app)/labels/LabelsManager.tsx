@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import PageHeader from '@/components/PageHeader';
 import { formatEUR } from '@/lib/services/money';
 import { buildLabelsDocument, openPrintWindow } from '@/lib/services/label-print';
-import { buildPromoLabelsDocument, PROMO_LABEL_DEFAULTS, type PromoLabelSettings } from '@/lib/services/promo-label-print';
+import { buildPromoLabelsDocument, type PromoLabelSettings } from '@/lib/services/promo-label-print';
 import { LABEL_DEFAULTS, type LabelSettings } from '@/lib/settings/label';
 import LabelPrintModal from '../products/LabelPrintModal';
 
@@ -95,8 +95,7 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
         batch: { op_name: string; starts_at: string; ends_at: string };
         items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null }[];
       };
-      const settings: PromoLabelSettings = {
-        ...PROMO_LABEL_DEFAULTS,
+      const opSettings = {
         opName: j.batch.op_name,
         dateLabel: `Du ${frDateShort(j.batch.starts_at)} au ${frDateShort(j.batch.ends_at)}`,
         codeKind: promoCodeKind,
@@ -107,9 +106,12 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
       }));
 
       if (promoCloudPrinter) {
+        // Dimensions réelles (largeur réglée + hauteur imprimable du format à
+        // marque noire) résolues CÔTÉ SERVEUR, jamais depuis ce poste — voir
+        // print-promo-labels/route.ts.
         const res = await fetch('/api/cloudprnt/print-promo-labels', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entries, store_id: promoStoreId, settings }),
+          body: JSON.stringify({ entries, store_id: promoStoreId, settings: opSettings }),
         });
         if (!res.ok) {
           const jr = await res.json().catch(() => ({}));
@@ -117,7 +119,15 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
           return;
         }
       } else {
-        const doc = await buildPromoLabelsDocument(entries, settings);
+        // Repli navigateur : dimensions réellement réglées (Réglages →
+        // Étiquettes), pas le gabarit par défaut (50 × 30 mm) qui peut
+        // différer du format vraiment en service.
+        const fallbackSettings: PromoLabelSettings = {
+          ...opSettings,
+          widthMm: settings.width_mm,
+          heightMm: settings.height_mm,
+        };
+        const doc = await buildPromoLabelsDocument(entries, fallbackSettings);
         win!.document.open();
         win!.document.write(doc);
         win!.document.close();

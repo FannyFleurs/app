@@ -82,26 +82,39 @@ export function computePromoLabelLayout(p: PromoLabelProduct, s: PromoLabelSetti
   const mainLeftMm = stripWMm + 1.5;
   const mainWMm = W - mainLeftMm - insetRight;
 
-  const opFontMm = Math.min(3.4, stripWMm * 0.36);
-  // Volontairement sous le seuil de lisibilité normal : repère, pas à lire de loin.
-  const dateFontMm = 1.3;
+  // Le gabarit est pensé pour une hauteur de 30 mm ; sur un format plus
+  // court (ex. 23 mm imprimable sur un rouleau à marque noire au pas de
+  // 25 mm), tout se resserre proportionnellement plutôt que de déborder sur
+  // l'étiquette suivante — un débordement qui s'est produit en vrai faute de
+  // lire la hauteur réellement imprimable du rouleau en service.
+  const vScale = Math.min(1, H / 30);
 
-  const nameFontMm = 2.1;
+  // Nom de l'opération : taille qui TIENT dans la hauteur disponible, pas
+  // une taille fixe — « DÉSTOCKAGE » (plus long que « SOLDES ») ne doit
+  // jamais déborder du bandeau, d'autant que le mot n'est pas figé.
+  const opFontCap = Math.min(3.6, stripWMm * 0.42) * vScale;
+  let opFontMm = opFontCap;
+  while (opFontMm > 1.4 && estimateWidthMm(s.opName.toUpperCase(), opFontMm, true) > H - 2) {
+    opFontMm = Math.round((opFontMm - 0.1) * 10) / 10;
+  }
+  const dateFontMm = Math.max(1.3, 2.0 * vScale);
+
+  const nameFontMm = 2.1 * vScale;
   const nameLines = wrap(p.name, nameFontMm, true, mainWMm, 2) ?? [truncateToWidth(p.name, nameFontMm, mainWMm)];
 
   const solde = discountedPrice(p);
-  const codeWMm = s.codeKind === 'ean13' ? 11 : 7.5;
-  const codeHMm = s.codeKind === 'ean13' ? 3.6 : 7.5;
+  const codeWMm = (s.codeKind === 'ean13' ? 11 : 7.5) * vScale;
+  const codeHMm = (s.codeKind === 'ean13' ? 3.6 : 7.5) * vScale;
 
   return {
     widthMm: W, heightMm: H, stripWMm,
     opNameXMm: stripWMm * 0.35, dateXMm: stripWMm * 0.72, centerYMm: H / 2, opFontMm, dateFontMm,
     mainLeftMm, mainWMm,
-    nameTopMm: 1.6, nameFontMm, nameLines,
-    priceTopMm: H * 0.34, tagFontMm: 1.9, oldFontMm: 1.8, newFontMm: 4,
+    nameTopMm: 1.6 * vScale, nameFontMm, nameLines,
+    priceTopMm: H * 0.34, tagFontMm: 2.4 * vScale, oldFontMm: 1.9 * vScale, newFontMm: 4.2 * vScale,
     tagText: `−${Math.round(p.discountPct)}%`, oldText: formatEUR(p.sale_price_ttc), newText: formatEUR(solde),
     codeKind: s.codeKind, barcode: p.barcode,
-    codeRightMm: insetRight, codeBottomMm: 1.6, codeWMm, codeHMm,
+    codeRightMm: insetRight * vScale, codeBottomMm: 1.6 * vScale, codeWMm, codeHMm,
   };
 }
 
