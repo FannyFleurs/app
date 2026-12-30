@@ -12,6 +12,13 @@ import { formatEUR } from './money';
  * l'opération + date, l'un à côté de l'autre, tous deux pivotés) ; article en
  * haut ; prix au centre (taux, prix barré, prix soldé) ; QR ou EAN en bas à
  * droite.
+ *
+ * La MISE EN PAGE (computePromoLabelLayout) est calculée une seule fois et
+ * consommée par DEUX rendus : le HTML ci-dessous (aperçu page + repli
+ * navigateur) et le bitmap CloudPRNT (cloudprnt/promo-label-render.ts, pour
+ * les imprimantes CloudPRNT — la plupart des boutiques n'ont PAS de repli
+ * navigateur fonctionnel sur ces postes). Même mise en page des deux côtés,
+ * par construction plutôt que par vigilance.
  */
 
 export interface PromoLabelProduct {
@@ -40,9 +47,62 @@ export const PROMO_LABEL_DEFAULTS: Omit<PromoLabelSettings, 'opName' | 'dateLabe
   codeKind: 'qr',
 };
 
+export interface PromoLabelLayout {
+  widthMm: number; heightMm: number;
+  stripWMm: number;
+  opNameXMm: number; dateXMm: number; centerYMm: number; opFontMm: number; dateFontMm: number;
+  mainLeftMm: number; mainWMm: number;
+  nameTopMm: number; nameFontMm: number; nameLines: string[];
+  priceTopMm: number; tagFontMm: number; oldFontMm: number; newFontMm: number;
+  tagText: string; oldText: string; newText: string;
+  codeKind: 'qr' | 'ean13'; barcode: string | null;
+  codeRightMm: number; codeBottomMm: number; codeWMm: number; codeHMm: number;
+}
+
 function discountedPrice(p: PromoLabelProduct): number {
   const raw = p.sale_price_ttc * (1 - p.discountPct / 100);
   return Math.round(Math.max(0, raw) * 100) / 100;
+}
+
+function truncateToWidth(text: string, fontMm: number, maxWidthMm: number): string {
+  let cut = '';
+  for (const ch of text) {
+    if (estimateWidthMm(`${cut}${ch}…`, fontMm, true) > maxWidthMm) break;
+    cut += ch;
+  }
+  return cut ? `${cut}…` : text;
+}
+
+/** Calcule la mise en page, en millimètres — ne dessine rien. */
+export function computePromoLabelLayout(p: PromoLabelProduct, s: PromoLabelSettings): PromoLabelLayout {
+  const W = s.widthMm, H = s.heightMm;
+  // 1 cm par défaut, jamais plus de 30 % de la largeur sur un petit format.
+  const stripWMm = Math.min(W * 0.3, 10);
+  const insetRight = 1.2;
+  const mainLeftMm = stripWMm + 1.5;
+  const mainWMm = W - mainLeftMm - insetRight;
+
+  const opFontMm = Math.min(3.4, stripWMm * 0.36);
+  // Volontairement sous le seuil de lisibilité normal : repère, pas à lire de loin.
+  const dateFontMm = 1.3;
+
+  const nameFontMm = 2.1;
+  const nameLines = wrap(p.name, nameFontMm, true, mainWMm, 2) ?? [truncateToWidth(p.name, nameFontMm, mainWMm)];
+
+  const solde = discountedPrice(p);
+  const codeWMm = s.codeKind === 'ean13' ? 11 : 7.5;
+  const codeHMm = s.codeKind === 'ean13' ? 3.6 : 7.5;
+
+  return {
+    widthMm: W, heightMm: H, stripWMm,
+    opNameXMm: stripWMm * 0.35, dateXMm: stripWMm * 0.72, centerYMm: H / 2, opFontMm, dateFontMm,
+    mainLeftMm, mainWMm,
+    nameTopMm: 1.6, nameFontMm, nameLines,
+    priceTopMm: H * 0.34, tagFontMm: 1.9, oldFontMm: 1.8, newFontMm: 4,
+    tagText: `−${Math.round(p.discountPct)}%`, oldText: formatEUR(p.sale_price_ttc), newText: formatEUR(solde),
+    codeKind: s.codeKind, barcode: p.barcode,
+    codeRightMm: insetRight, codeBottomMm: 1.6, codeWMm, codeHMm,
+  };
 }
 
 function escapeHtml(s: string): string {
@@ -60,74 +120,52 @@ function verticalTextHtml(text: string, xMm: number, yMm: number, fontMm: number
   return `<div style="${style}">${escapeHtml(text)}</div>`;
 }
 
-async function codeHtml(p: PromoLabelProduct, kind: 'qr' | 'ean13', xMm: number, yMm: number): Promise<string> {
-  if (!p.barcode) return '';
-  if (kind === 'ean13') {
-    const wMm = 11, hMm = 3.6; // bandes + chiffres
-    const svg = barcodeSvg(p.barcode, { module: 2, height: 30 });
+async function codeHtml(l: PromoLabelLayout): Promise<string> {
+  if (!l.barcode) return '';
+  if (l.codeKind === 'ean13') {
+    const svg = barcodeSvg(l.barcode, { module: 2, height: 30 });
     if (!svg) return '';
     const sized = svg.replace('<svg', '<svg preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block"');
-    return `<div style="position:absolute;right:${xMm}mm;bottom:${yMm}mm;width:${wMm}mm;height:${hMm}mm">${sized}</div>`;
+    return `<div style="position:absolute;right:${l.codeRightMm}mm;bottom:${l.codeBottomMm}mm;width:${l.codeWMm}mm;height:${l.codeHMm}mm">${sized}</div>`;
   }
-  const sizeMm = 7.5;
   let svg: string;
   try {
-    svg = await QRCode.toString(p.barcode, { type: 'svg', margin: 0 });
+    svg = await QRCode.toString(l.barcode, { type: 'svg', margin: 0 });
   } catch {
     return '';
   }
   const sized = svg.replace('<svg', '<svg preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block"');
-  return `<div style="position:absolute;right:${xMm}mm;bottom:${yMm}mm;width:${sizeMm}mm;height:${sizeMm}mm">${sized}</div>`;
+  return `<div style="position:absolute;right:${l.codeRightMm}mm;bottom:${l.codeBottomMm}mm;width:${l.codeWMm}mm;height:${l.codeHMm}mm">${sized}</div>`;
 }
 
 export async function promoLabelHtml(p: PromoLabelProduct, s: PromoLabelSettings): Promise<string> {
-  const W = s.widthMm, H = s.heightMm;
-  const stripW = Math.min(W * 0.3, 10); // 1 cm par défaut, jamais plus de 30 % de la largeur sur un petit format
-  const insetRight = 1.2;
-  const mainLeft = stripW + 1.5;
-  const mainW = W - mainLeft - insetRight;
+  const l = computePromoLabelLayout(p, s);
 
-  // Bandeau vertical : nom de l'opération + date, côte à côte, centrés en hauteur.
-  const opFontMm = Math.min(3.4, stripW * 0.36);
-  const dateFontMm = 1.3; // volontairement sous le seuil de lisibilité normal : repère, pas à lire de loin.
   const strip = [
-    `<div style="position:absolute;left:0;top:0;width:${stripW}mm;height:${H}mm;border-right:0.2mm solid #D8D4C8"></div>`,
-    verticalTextHtml(s.opName.toUpperCase(), stripW * 0.35, H / 2, opFontMm, true, '#B3261E'),
-    verticalTextHtml(s.dateLabel, stripW * 0.72, H / 2, dateFontMm, false, '#6B6B63'),
+    `<div style="position:absolute;left:0;top:0;width:${l.stripWMm}mm;height:${l.heightMm}mm;border-right:0.2mm solid #D8D4C8"></div>`,
+    verticalTextHtml(s.opName.toUpperCase(), l.opNameXMm, l.centerYMm, l.opFontMm, true, '#B3261E'),
+    verticalTextHtml(s.dateLabel, l.dateXMm, l.centerYMm, l.dateFontMm, false, '#6B6B63'),
   ].join('');
 
-  // Article, en haut de la zone principale, sur 2 lignes maximum à taille fixe.
-  const nameFontMm = 2.1;
-  const nameLines = wrap(p.name, nameFontMm, true, mainW, 2)
-    ?? [(() => {
-      let cut = '';
-      for (const ch of p.name) {
-        if (estimateWidthMm(`${cut}${ch}…`, nameFontMm, true) > mainW) break;
-        cut += ch;
-      }
-      return cut ? `${cut}…` : p.name;
-    })()];
-  const name = `<div style="position:absolute;left:${mainLeft}mm;top:1.6mm;width:${mainW}mm;text-align:center;font-size:${nameFontMm}mm;font-weight:700;line-height:1.15;color:#1C2B2B">${
-    nameLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')
+  const name = `<div style="position:absolute;left:${l.mainLeftMm}mm;top:${l.nameTopMm}mm;width:${l.mainWMm}mm;text-align:center;font-size:${l.nameFontMm}mm;font-weight:700;line-height:1.15;color:#1C2B2B">${
+    l.nameLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')
   }</div>`;
 
-  // Prix, centré : taux, prix barré, prix soldé.
-  const solde = discountedPrice(p);
-  const priceTop = H * 0.34;
-  const price = `<div style="position:absolute;left:${mainLeft}mm;top:${priceTop}mm;width:${mainW}mm;display:flex;flex-direction:column;align-items:center;gap:0.5mm">
-<span style="background:#B3261E;color:#fff;font-size:1.9mm;font-weight:700;padding:0.3mm 1.4mm;border-radius:0.4mm">−${Math.round(p.discountPct)}%</span>
-<span style="font-size:1.8mm;color:#8a8a7c;text-decoration:line-through">${formatEUR(p.sale_price_ttc)}</span>
-<span style="font-size:4mm;font-weight:700;color:#1C2B2B;line-height:1">${formatEUR(solde)}</span>
+  const price = `<div style="position:absolute;left:${l.mainLeftMm}mm;top:${l.priceTopMm}mm;width:${l.mainWMm}mm;display:flex;flex-direction:column;align-items:center;gap:0.5mm">
+<span style="background:#B3261E;color:#fff;font-size:${l.tagFontMm}mm;font-weight:700;padding:0.3mm 1.4mm;border-radius:0.4mm">${escapeHtml(l.tagText)}</span>
+<span style="font-size:${l.oldFontMm}mm;color:#8a8a7c;text-decoration:line-through">${escapeHtml(l.oldText)}</span>
+<span style="font-size:${l.newFontMm}mm;font-weight:700;color:#1C2B2B;line-height:1">${escapeHtml(l.newText)}</span>
 </div>`;
 
-  const code = await codeHtml(p, s.codeKind, insetRight, 1.6);
+  const code = await codeHtml(l);
 
-  return `<div style="position:relative;width:${W}mm;height:${H}mm;overflow:hidden;font-family:Arial,Helvetica,sans-serif">${strip}${name}${price}${code}</div>`;
+  return `<div style="position:relative;width:${l.widthMm}mm;height:${l.heightMm}mm;overflow:hidden;font-family:Arial,Helvetica,sans-serif">${strip}${name}${price}${code}</div>`;
 }
 
 /**
  * Document HTML imprimable pour une liste d'articles d'opération commerciale,
- * chacun avec sa quantité et son propre taux de remise.
+ * chacun avec sa quantité et son propre taux de remise. Repli navigateur —
+ * voir cloudprnt/promo-label-render.ts pour le chemin CloudPRNT.
  */
 export async function buildPromoLabelsDocument(
   entries: Array<{ product: PromoLabelProduct; qty: number }>,

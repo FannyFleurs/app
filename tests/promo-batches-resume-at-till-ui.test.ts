@@ -59,12 +59,20 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
     const idx = labelsManager.indexOf('async function printPromoBatch');
     const end = labelsManager.indexOf('\n  }', idx);
     const fn = labelsManager.slice(idx, end);
-    const ifNullIdx = fn.indexOf('if (!win)');
+    const ifNullIdx = fn.indexOf('if (!promoCloudPrinter && !win)');
     expect(ifNullIdx).toBeGreaterThan(-1);
     const guardBlock = fn.slice(ifNullIdx, fn.indexOf('try {', ifNullIdx));
     expect(guardBlock).toMatch(/bloquée par le navigateur/);
     expect(guardBlock).toMatch(/return;/);
     expect(guardBlock).not.toMatch(/status:\s*'printed'/);
+  });
+
+  it('une imprimante CloudPRNT configurée pour la boutique est utilisée en priorité (pas de fenêtre de navigateur)', () => {
+    const idx = labelsManager.indexOf('async function printPromoBatch');
+    const end = labelsManager.indexOf('\n  }', idx);
+    const fn = labelsManager.slice(idx, end);
+    expect(fn).toMatch(/\/api\/cloudprnt\/print-promo-labels/);
+    expect(fn).toMatch(/if \(promoCloudPrinter\)/);
   });
 
   it('LabelsManager accepte stores/defaultStoreId/lockStoreId (boutique du poste)', () => {

@@ -67,7 +67,7 @@ export const MAX_LABELS_PER_JOB = 200;
  * une avance fixe (25 mm, répétition de LF, `newline()`) : ce serait
  * refabriquer le pas en logiciel, donc réintroduire la dérive cumulative.
  */
-const FEED_BLACK_MARK = 0x0c;
+export const FEED_BLACK_MARK = 0x0c;
 
 /** Aplatit le lot (article × quantité), borné par MAX_LABELS_PER_JOB. */
 function aplatir(entries: Array<{ product: LabelProduct; qty: number }>): LabelProduct[] {

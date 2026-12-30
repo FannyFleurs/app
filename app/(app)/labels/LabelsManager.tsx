@@ -57,29 +57,40 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
   const [promoCodeKind, setPromoCodeKind] = useState<'qr' | 'ean13'>('qr');
   const [promoBusyId, setPromoBusyId] = useState<string | null>(null);
   const [promoMsg, setPromoMsg] = useState<string | null>(null);
+  // Imprimante CloudPRNT ÉTIQUETTES de CETTE boutique, si configurée : chemin
+  // nominal, aucune fenêtre de navigateur. Beaucoup de boutiques n'ont que
+  // celle-ci (pas de repli imprimante classique) — l'oublier revient à ne
+  // jamais imprimer, sans le moindre message d'erreur.
+  const [promoCloudPrinter, setPromoCloudPrinter] = useState<string | null>(null);
 
   const loadPromoBatches = async (storeId: string) => {
     if (!storeId) return;
-    const r = await fetch(`/api/products/promo/batches?store_id=${encodeURIComponent(storeId)}`, { cache: 'no-store' });
-    if (r.ok) setPromoBatches((await r.json()).batches ?? []);
+    const [rb, rc] = await Promise.all([
+      fetch(`/api/products/promo/batches?store_id=${encodeURIComponent(storeId)}`, { cache: 'no-store' }),
+      fetch(`/api/cloudprnt/printers/label?store_id=${encodeURIComponent(storeId)}`),
+    ]);
+    if (rb.ok) setPromoBatches((await rb.json()).batches ?? []);
+    setPromoCloudPrinter(rc.ok ? ((await rc.json()).printer as { label: string } | null)?.label ?? null : null);
   };
   useEffect(() => { void loadPromoBatches(promoStoreId); }, [promoStoreId]);
 
   async function printPromoBatch(b: PromoBatch) {
     setPromoBusyId(b.id); setPromoMsg(null);
-    // Ouverte ICI, AVANT tout await : passé le premier await, l'appel n'est
-    // plus rattaché au clic (geste utilisateur) et la plupart des
-    // navigateurs bloquent le popup SANS prévenir — le clic semblait alors
-    // n'avoir rien fait, et le lot repartait quand même marqué imprimé.
-    const win = window.open('', '_blank', 'width=420,height=640');
-    if (!win) {
+    // Si AUCUNE imprimante CloudPRNT n'est configurée pour cette boutique, on
+    // retombe sur la fenêtre de navigateur — ouverte ICI, AVANT tout await :
+    // passé le premier await, l'appel n'est plus rattaché au clic (geste
+    // utilisateur) et la plupart des navigateurs bloquent le popup SANS
+    // prévenir — le clic semblait alors n'avoir rien fait, et le lot
+    // repartait quand même marqué imprimé.
+    const win = promoCloudPrinter ? null : window.open('', '_blank', 'width=420,height=640');
+    if (!promoCloudPrinter && !win) {
       setPromoMsg('Fenêtre d\'impression bloquée par le navigateur — autorisez les popups pour ce site, puis réessayez.');
       setPromoBusyId(null);
       return;
     }
     try {
       const r = await fetch(`/api/products/promo/batches/${b.id}`);
-      if (!r.ok) { win.close(); setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
+      if (!r.ok) { win?.close(); setPromoMsg('Lot introuvable (déjà imprimé ailleurs ?).'); return; }
       const j = await r.json() as {
         batch: { op_name: string; starts_at: string; ends_at: string };
         items: { name: string; barcode: string | null; sale_price_ttc: number; discount_pct: number; stock_qty: number | null }[];
@@ -94,10 +105,24 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
         product: { name: it.name, barcode: it.barcode, sale_price_ttc: it.sale_price_ttc, discountPct: it.discount_pct },
         qty: Math.max(1, Math.round(it.stock_qty ?? 1)),
       }));
-      const doc = await buildPromoLabelsDocument(entries, settings);
-      win.document.open();
-      win.document.write(doc);
-      win.document.close();
+
+      if (promoCloudPrinter) {
+        const res = await fetch('/api/cloudprnt/print-promo-labels', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entries, store_id: promoStoreId, settings }),
+        });
+        if (!res.ok) {
+          const jr = await res.json().catch(() => ({}));
+          setPromoMsg(jr.error === 'NO_PRINTER' ? 'Aucune imprimante CloudPRNT active.' : 'Échec de l\'envoi à l\'imprimante.');
+          return;
+        }
+      } else {
+        const doc = await buildPromoLabelsDocument(entries, settings);
+        win!.document.open();
+        win!.document.write(doc);
+        win!.document.close();
+      }
+
       await fetch(`/api/products/promo/batches/${b.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'printed' }),

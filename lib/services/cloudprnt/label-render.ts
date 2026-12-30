@@ -48,6 +48,18 @@ async function ensureDeps() {
   }
 }
 
+/**
+ * Accès aux modules déjà chargés (pureimage, bwip-js, polices 'LabelBold' /
+ * 'LabelReg' déjà enregistrées) — pour un AUTRE rendu bitmap (ex.
+ * cloudprnt/promo-label-render.ts) qui ne doit pas réenregistrer les mêmes
+ * polices une seconde fois sous son propre module.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function getPureImageDeps(): Promise<{ PImage: any; bwip: any }> {
+  await ensureDeps();
+  return { PImage: PImageMod, bwip };
+}
+
 export interface LabelBitmap { data: Uint8Array; width: number; height: number; }
 
 /**
