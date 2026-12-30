@@ -103,13 +103,17 @@ export async function renderPromoLabelBitmap(p: PromoLabelProduct, s: PromoLabel
   const ctx = img.getContext('2d');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#000000';
 
-  // Bandeau : trait de séparation + nom de l'opération + date, pivotés.
+  // Bandeau : fond NOIR, nom de l'opération + date en BLANC, pivotés —
+  // ajustés (computePromoLabelLayout) pour occuper quasiment toute la
+  // hauteur disponible.
   const stripXpx = toPxX(l.stripWMm);
-  ctx.fillRect(Math.round(stripXpx) - 1, 0, 1, H);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, Math.round(stripXpx), H);
+  ctx.fillStyle = '#FFFFFF';
   drawVerticalLine(ctx, s.opName.toUpperCase(), toPxX(l.opNameXMm), toPxY(l.centerYMm), toPxY(l.opFontMm), true);
   drawVerticalLine(ctx, s.dateLabel, toPxX(l.dateXMm), toPxY(l.centerYMm), toPxY(l.dateFontMm), false);
+  ctx.fillStyle = '#000000';
 
   // Article : jusqu'à 2 lignes déjà calculées (computePromoLabelLayout).
   const nameCenterX = toPxX(l.mainLeftMm + l.mainWMm / 2);
@@ -120,35 +124,38 @@ export async function renderPromoLabelBitmap(p: PromoLabelProduct, s: PromoLabel
     drawLine(ctx, line, nameCenterX, baseline, toPxY(l.nameFontMm), true, nameMaxW);
   });
 
-  // Prix : bandeau remise (inversé noir/blanc), prix barré, prix soldé.
+  // Prix barré au-dessus du prix remisé — ce dernier est l'élément dominant
+  // de l'étiquette (ajusté en largeur ET hauteur dans computePromoLabelLayout).
   const priceCenterX = nameCenterX;
-  let y = toPxY(l.priceTopMm);
-  const tagFontPx = toPxY(l.tagFontMm);
-  ctx.font = `${Math.round(tagFontPx)}px LabelBold`;
-  const tagTextW = ctx.measureText(l.tagText).width;
-  const padX = tagFontPx * 0.5, padY = tagFontPx * 0.3;
-  const tagBoxW = tagTextW + padX * 2, tagBoxH = tagFontPx * 1.15 + padY * 2;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(Math.round(priceCenterX - tagBoxW / 2), Math.round(y), Math.round(tagBoxW), Math.round(tagBoxH));
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(l.tagText, Math.round(priceCenterX - tagTextW / 2), Math.round(y + padY + tagFontPx * CAP_RATIO));
-  ctx.fillStyle = '#000000';
-  y += tagBoxH + toPxY(0.5);
-
   const oldFontPx = toPxY(l.oldFontMm);
-  const oldBaseline = y + oldFontPx * CAP_RATIO;
+  const oldBaseline = toPxY(l.oldPriceTopMm) + oldFontPx * CAP_RATIO;
   const oldW = drawLine(ctx, l.oldText, priceCenterX, oldBaseline, oldFontPx, false, nameMaxW);
   const strikeY = Math.round(oldBaseline - oldFontPx * CAP_RATIO * 0.42);
   ctx.fillRect(Math.round(priceCenterX - oldW / 2), strikeY, Math.round(oldW), Math.max(1, Math.round(oldFontPx * 0.08)));
-  y = oldBaseline + toPxY(0.5);
 
   const newFontPx = toPxY(l.newFontMm);
-  drawLine(ctx, l.newText, priceCenterX, y + newFontPx * CAP_RATIO, newFontPx, true, nameMaxW);
+  const newBaseline = toPxY(l.newPriceTopMm) + newFontPx * CAP_RATIO;
+  drawLine(ctx, l.newText, priceCenterX, newBaseline, newFontPx, true, nameMaxW);
 
-  // Code (QR ou EAN/Code128), bas-droite.
+  // Ligne du bas : taux de remise (encadré inversé noir/blanc) à gauche,
+  // aligné avec le code à droite.
+  const tagFontPx = toPxY(l.tagFontMm);
+  ctx.font = `${Math.round(tagFontPx)}px LabelBold`;
+  const tagTextW = ctx.measureText(l.tagText).width;
+  const padX = tagFontPx * 0.45, padY = tagFontPx * 0.3;
+  const tagBoxW = tagTextW + padX * 2, tagBoxH = tagFontPx * 1.15 + padY * 2;
+  const tagBoxY = toPxY(l.bottomRowTopMm) + (toPxY(l.bottomRowHMm) - tagBoxH) / 2;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(Math.round(toPxX(l.mainLeftMm)), Math.round(tagBoxY), Math.round(tagBoxW), Math.round(tagBoxH));
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(l.tagText, Math.round(toPxX(l.mainLeftMm) + padX), Math.round(tagBoxY + padY + tagFontPx * CAP_RATIO));
+  ctx.fillStyle = '#000000';
+
+  // Code (QR ou EAN/Code128), bas-droite, bas-aligné dans la même ligne.
+  const codeTopPx = toPxY(l.bottomRowTopMm) + (toPxY(l.bottomRowHMm) - toPxY(l.codeHMm));
   await drawCode(
     ctx, PImage, bwip, l.barcode, l.codeKind,
-    W - toPxX(l.codeRightMm) - toPxX(l.codeWMm), H - toPxY(l.codeBottomMm) - toPxY(l.codeHMm),
+    W - toPxX(l.codeRightMm) - toPxX(l.codeWMm), codeTopPx,
     toPxX(l.codeWMm), toPxY(l.codeHMm),
   );
 

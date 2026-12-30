@@ -19,9 +19,9 @@ const PRODUIT: PromoLabelProduct = {
 
 function totalContentHeight(l: ReturnType<typeof computePromoLabelLayout>): number {
   const nameH = l.nameTopMm + l.nameLines.length * l.nameFontMm * 1.15;
-  const tagBoxH = l.tagFontMm * 1.15 + l.tagFontMm * 0.6;
-  const priceH = l.priceTopMm + tagBoxH + 0.5 + l.oldFontMm * 1.15 + 0.5 + l.newFontMm * 1.15;
-  return Math.max(nameH, priceH);
+  const priceH = l.newPriceTopMm + l.newFontMm * 1.15;
+  const bottomRowH = l.bottomRowTopMm + l.bottomRowHMm;
+  return Math.max(nameH, priceH, bottomRowH);
 }
 
 describe('computePromoLabelLayout — tient dans la hauteur réellement demandée', () => {
