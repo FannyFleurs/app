@@ -48,7 +48,8 @@ export type IconName =
   | 'transfer'
   | 'discount'
   | 'helpline'
-  | 'eye';
+  | 'eye'
+  | 'moon';
 
 const ICONS: Record<IconName, React.ReactNode> = {
   dashboard: (
@@ -308,6 +309,9 @@ const ICONS: Record<IconName, React.ReactNode> = {
       <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
       <circle cx="12" cy="12" r="3" />
     </>
+  ),
+  moon: (
+    <path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z" />
   ),
 };
 

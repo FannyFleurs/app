@@ -43,12 +43,19 @@ interface Props {
    * pas de bouton caisse, quelques pages supplementaires (Societe).
    */
   backOffice?: boolean;
+  /**
+   * Mode sombre — préférence PERSONNELLE de l'utilisateur, appliquée
+   * UNIQUEMENT au back-office (jamais à la caisse, voir le commentaire plus
+   * bas). Valeur initiale lue côté serveur (users.bo_dark_mode) ; le bouton
+   * du rail la fait ensuite évoluer et la persiste via PATCH /api/me.
+   */
+  darkMode?: boolean;
   children: React.ReactNode;
 }
 
 export default function AppShell({
   user, hiddenPaths, autoLogoutMode, autoLogoutMinutes, caReveal, headerTabs,
-  subscription, permissions, backOffice = false, children,
+  subscription, permissions, backOffice = false, darkMode = false, children,
 }: Props) {
   const permSet = new Set(permissions);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -70,14 +77,48 @@ export default function AppShell({
    * plus une seule règle CSS ne le lisait. Le mode clair est celui de `:root`.
    */
   const appliedTheme = BRAND_THEME;
+
+  // Mode sombre — préférence personnelle, BACK-OFFICE UNIQUEMENT.
+  //
+  // Un mode sombre réglable par poste a existé, puis a été retiré (#187) :
+  // deux caisses côte à côte pouvaient afficher des habillages différents
+  // aux yeux des clients, et chaque écran devait être vérifié dans quatre
+  // combinaisons. La caisse garde donc un habillage unique, imposé.
+  //
+  // Le back-office n'a pas ce problème (vu par une seule personne, sur son
+  // propre écran) : posé via `data-bo-dark` (jamais `data-mode`, qui ne
+  // doit plus réapparaître), lu seulement quand `data-bo="1"` est aussi
+  // présent — donc sans aucun effet sur la caisse même si l'attribut était
+  // posé par erreur.
+  const [dark, setDark] = useState(darkMode);
+  useEffect(() => setDark(darkMode), [darkMode]);
   useEffect(() => {
     document.body.setAttribute('data-theme', appliedTheme);
     // Back-office : palette neutre (charcoal/gris) via data-bo. La caisse garde
     // l'identité verte. Retiré au démontage / hors BO.
-    if (backOffice) document.body.setAttribute('data-bo', '1');
-    else document.body.removeAttribute('data-bo');
-    return () => { document.body.removeAttribute('data-bo'); };
-  }, [appliedTheme, backOffice]);
+    if (backOffice) {
+      document.body.setAttribute('data-bo', '1');
+      if (dark) document.body.setAttribute('data-bo-dark', '1');
+      else document.body.removeAttribute('data-bo-dark');
+    } else {
+      document.body.removeAttribute('data-bo');
+      document.body.removeAttribute('data-bo-dark');
+    }
+    return () => {
+      document.body.removeAttribute('data-bo');
+      document.body.removeAttribute('data-bo-dark');
+    };
+  }, [appliedTheme, backOffice, dark]);
+
+  function toggleDarkMode() {
+    const next = !dark;
+    setDark(next);
+    void fetch('/api/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bo_dark_mode: next }),
+    });
+  }
 
   // Échelle de l'interface, réglée par appareil (cet écran). On démarre à 1
   // (identique au rendu serveur, pas de désync d'hydratation) puis on lit la
@@ -277,6 +318,8 @@ export default function AppShell({
             onOpenMenu={() => setMenuOpen(true)}
             onLogout={() => void logout()}
             backOffice={backOffice}
+            darkMode={dark}
+            onToggleDarkMode={toggleDarkMode}
           />
         )}
 

@@ -44,6 +44,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     userColor = colorRes.rows[0]?.color ?? null;
   } catch { /* migration 0022 absente : pas de couleur */ }
 
+  // Mode sombre : préférence PERSONNELLE, back-office uniquement (migration
+  // 0114) — jamais exposée en caisse, voir le commentaire dans AppShell.tsx.
+  let boDarkMode = false;
+  try {
+    const darkRes = await query<{ bo_dark_mode: boolean }>(
+      `SELECT bo_dark_mode FROM users WHERE id = $1`,
+      [user.id],
+    );
+    boDarkMode = darkRes.rows[0]?.bo_dark_mode ?? false;
+  } catch { /* migration 0114 absente */ }
+
   // Gate d'accès facturation : une org "incomplete" (paiement non
   // finalisé) ou dont l'abonnement est résilié/expiré n'accède pas à
   // l'app. Silencieux si migration 0030 absente. super_admin exempté.
@@ -159,6 +170,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         subscription={subscription}
         permissions={Array.from(effectivePerms)}
         backOffice={backOffice}
+        darkMode={boDarkMode}
       >
         {children}
       </AppShell>

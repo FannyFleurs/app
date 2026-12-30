@@ -24,6 +24,9 @@ interface Props {
   onLogout: () => void;
   /** Vue back-office : menu complet avec libelles, sans caisse. */
   backOffice?: boolean;
+  /** Mode sombre — préférence personnelle, back-office uniquement. */
+  darkMode?: boolean;
+  onToggleDarkMode?: () => void;
 }
 
 const BO_GROUP_ORDER = ['Vente', 'Relation', 'Catalogue', 'Pilotage', 'Système', 'Assistance'];
@@ -43,6 +46,7 @@ const RAIL_COLLAPSED_KEY = 'webpos_bo_rail_collapsed';
  */
 export default function LeftRail({
   user, hiddenPaths, headerTabs, permissions, onOpenMenu, onLogout, backOffice = false,
+  darkMode = false, onToggleDarkMode,
 }: Props) {
   const path = usePathname();
   const brand = useBrand();
@@ -186,6 +190,34 @@ export default function LeftRail({
         </nav>
 
         <div className="border-t border-white/15 px-2 py-3 space-y-1.5 shrink-0">
+          {/* Mode sombre : préférence personnelle, back-office uniquement
+              (voir globals.css et AppShell.tsx — jamais exposé en caisse). */}
+          <button
+            onClick={onToggleDarkMode}
+            className={`w-full flex items-center gap-2 rounded-xl py-1.5 hover:bg-white/10 text-sm text-left transition-colors ${
+              collapsed ? 'justify-center px-0' : 'px-2.5'
+            }`}
+            title={collapsed ? (darkMode ? 'Désactiver le mode sombre' : 'Activer le mode sombre') : undefined}
+            aria-pressed={darkMode}
+          >
+            <span className="grid h-8 w-8 place-items-center rounded-full shrink-0 text-white/80">
+              <Icon name="moon" size={16} />
+            </span>
+            {!collapsed && (
+              <div className="min-w-0 flex items-center justify-between flex-1">
+                <span className="truncate font-medium text-[13px] text-white">Mode sombre</span>
+                <span
+                  className="relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0"
+                  style={{ backgroundColor: darkMode ? 'var(--brand-primary-soft)' : 'rgba(255,255,255,0.2)' }}
+                >
+                  <span
+                    className="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"
+                    style={{ transform: darkMode ? 'translateX(17px)' : 'translateX(2px)' }}
+                  />
+                </span>
+              </div>
+            )}
+          </button>
           <button
             onClick={onLogout}
             className={`w-full flex items-center gap-2 rounded-xl py-1.5 hover:bg-white/10 text-sm text-left transition-colors ${

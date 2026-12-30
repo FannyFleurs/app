@@ -267,7 +267,7 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm border-collapse">
             <thead>
-              <tr className="text-[10px] uppercase tracking-wider text-ink-soft bg-gray-50/70">
+              <tr className="text-[10px] uppercase tracking-wider text-ink-soft bg-gray-50">
                 <Th w="4%"></Th>
                 <Th w="22%">Article</Th>
                 <Th w="6%">Stock</Th>

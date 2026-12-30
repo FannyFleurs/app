@@ -137,6 +137,35 @@ body[data-bo="1"] {
   --topbar-user-bg: #15191C;
 }
 
+/* Mode sombre — PERSO, BACK-OFFICE UNIQUEMENT (préférence par utilisateur,
+   posée via l'attribut data-bo-dark par AppShell ; voir users.bo_dark_mode).
+   La caisse n'y est jamais exposée : réglable par poste auparavant, elle
+   pouvait afficher deux verts différents sur deux caisses d'une même
+   boutique aux yeux des clients (#187) — ce risque n'existe pas en BO, vu
+   par une seule personne devant son propre écran.
+   Placé après body[data-bo="1"] pour l'emporter à spécificité égale. */
+body[data-bo="1"][data-bo-dark="1"] {
+  color-scheme: dark;
+  --bg: #0F1115;
+  --surface: #1A1D22;
+  --muted: #22262B;
+  --ink: #EAE6DC;        /* off-white chaud */
+  --ink-soft: #A0A199;   /* gris chaud */
+  --border: #2E3239;
+  --topbar-bg: #0A0D11;
+  --topbar-user-bg: #06080B;
+  /* Dérivés du neutre charcoal du BO (pas du vert de marque, qu'il ne porte
+     plus sous data-bo="1"). */
+  --primary-soft: color-mix(in srgb, var(--primary) 18%, #1A1D22);
+  --primary-deep: color-mix(in srgb, var(--primary) 58%, white);
+
+  /* Encre de <body> elle-même — indispensable : `.text-ink` est un
+     sélecteur de DESCENDANT, il ne s'applique pas à <body>, qui porte
+     pourtant la classe ; sans cette ligne, tout élément se contentant
+     d'hériter affichait sombre sur fond sombre. */
+  color: var(--ink);
+}
+
 /* Hauteur d'application : exactement la fenêtre VISIBLE.
    `100vh` compte la barre d'adresse repliée des navigateurs mobiles — la
    coque dépassait donc de l'écran et la page se mettait à défiler, alors
@@ -254,6 +283,10 @@ select.input option {
   background-color: var(--surface);
   color: var(--ink);
 }
+/* En mode sombre (BO), chevron plus clair pour rester visible. */
+body[data-bo="1"][data-bo-dark="1"] select.input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A0A199' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
 
 @layer components {
   .card {
@@ -343,4 +376,59 @@ select.input option {
      pour dessiner l'arête sans cerner la tuile d'un trait franc. */
   .border-accent-soft-line { border-color: color-mix(in srgb, var(--primary) 22%, transparent); }
 }
+
+/* Mode sombre (BO) — surcharges des classes de composants ci-dessus.
+   Placées HORS de @layer components : Tailwind refuse à la compilation un
+   sélecteur composé comme `body[...] .card` intercalé entre deux règles qui
+   utilisent `@apply` dans la même @layer (« nested CSS » non supporté par
+   @apply). En CSS simple, après la fermeture de la @layer, ces règles
+   l'emportent quand même à spécificité égale (ordre de source). */
+body[data-bo="1"][data-bo-dark="1"] .card {
+  box-shadow: 0 1px 2px rgba(0,0,0,0.4), 0 4px 12px rgba(0,0,0,0.3);
+}
+body[data-bo="1"][data-bo-dark="1"] .btn-soft {
+  color: var(--ink);
+}
+body[data-bo="1"][data-bo-dark="1"] .chip { color: var(--ink); }
+body[data-bo="1"][data-bo-dark="1"] .nav-link-active {
+  color: var(--ink);
+}
+body[data-bo="1"][data-bo-dark="1"] .text-accent { color: color-mix(in srgb, var(--primary) 65%, white); }
+body[data-bo="1"][data-bo-dark="1"] .text-accent-deep { color: color-mix(in srgb, var(--primary) 60%, white); }
+body[data-bo="1"][data-bo-dark="1"] .border-accent {
+  border-color: color-mix(in srgb, var(--primary) 60%, white);
+}
+body[data-bo="1"][data-bo-dark="1"] .border-accent-soft-line {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+/* Surcharges des utilitaires Tailwind hardcodés pour le mode sombre (BO).
+   On ne change pas le code des composants : les classes utilitaires les
+   plus fréquentes basculent automatiquement leur valeur.
+   Sélecteurs à plat (pas de nesting `&`) : Tailwind refuse `@apply` dès
+   qu'une imbrication CSS apparaît ailleurs dans la feuille, sans le plugin
+   `tailwindcss/nesting` (non configuré ici). */
+body[data-bo="1"][data-bo-dark="1"] .bg-white   { background-color: var(--surface) !important; }
+/* `surface` est une couleur littérale du thème Tailwind (#FFFFFF), pas une
+   variable : sans cette ligne, `bg-surface` restait un aplat blanc franc au
+   milieu d'une interface sombre. */
+body[data-bo="1"][data-bo-dark="1"] .bg-surface { background-color: var(--surface) !important; }
+body[data-bo="1"][data-bo-dark="1"] .bg-gray-50 { background-color: var(--muted) !important; }
+/* Les gris 100 à 300 servent de fonds « appuyés » (blocs de code, pastilles,
+   séparateurs pleins). Non rattrapés, ils restaient clairs sous du texte
+   devenu clair. On les échelonne pour garder leur hiérarchie relative. */
+body[data-bo="1"][data-bo-dark="1"] .bg-gray-100 { background-color: var(--muted) !important; }
+body[data-bo="1"][data-bo-dark="1"] .bg-gray-200 { background-color: color-mix(in srgb, var(--muted) 70%, white) !important; }
+body[data-bo="1"][data-bo-dark="1"] .bg-gray-300 { background-color: color-mix(in srgb, var(--muted) 55%, white) !important; }
+body[data-bo="1"][data-bo-dark="1"] .bg-bg      { background-color: var(--bg) !important; }
+body[data-bo="1"][data-bo-dark="1"] .text-ink       { color: var(--ink) !important; }
+body[data-bo="1"][data-bo-dark="1"] .text-ink-soft  { color: var(--ink-soft) !important; }
+/* Couleurs sémantiques : leurs valeurs sont choisies pour ressortir sur du
+   blanc et virent au sombre-sur-sombre ici. On les éclaircit en gardant leur
+   teinte, seul porteur du sens (rouge = erreur, vert = succès). */
+body[data-bo="1"][data-bo-dark="1"] .text-danger    { color: color-mix(in srgb, #B42318 45%, white) !important; }
+body[data-bo="1"][data-bo-dark="1"] .text-success   { color: color-mix(in srgb, #2F6B3F 42%, white) !important; }
+body[data-bo="1"][data-bo-dark="1"] .text-warning   { color: color-mix(in srgb, #B7791F 45%, white) !important; }
+body[data-bo="1"][data-bo-dark="1"] .border-border    { border-color: var(--border) !important; }
+body[data-bo="1"][data-bo-dark="1"] .divide-border    > * + * { border-color: var(--border) !important; }
 

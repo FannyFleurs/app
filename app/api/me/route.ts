@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { readSessionFromCookie } from '@/lib/auth/session';
 import { query } from '@/lib/db/client';
+import { parseJson, jsonError } from '@/lib/validation/api';
 
 export async function GET() {
   const user = await readSessionFromCookie();
@@ -26,4 +28,21 @@ export async function GET() {
     [user.organizationId],
   );
   return NextResponse.json({ user, stores: stores.rows, registers: registers.rows });
+}
+
+const patchSchema = z.object({ bo_dark_mode: z.boolean() });
+
+/**
+ * Préférence personnelle, back-office uniquement : chacun choisit pour son
+ * propre compte, sans permission particulière (self-service), mémorisée
+ * côté serveur pour rester cohérente quel que soit l'appareil utilisé.
+ */
+export async function PATCH(req: Request) {
+  const user = await readSessionFromCookie();
+  if (!user) return jsonError('UNAUTHENTICATED', 401);
+  const parsed = await parseJson(req, patchSchema);
+  if ('response' in parsed) return parsed.response;
+
+  await query(`UPDATE users SET bo_dark_mode = $2 WHERE id = $1`, [user.id, parsed.data.bo_dark_mode]);
+  return NextResponse.json({ ok: true });
 }

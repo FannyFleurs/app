@@ -1,0 +1,130 @@
+// @vitest-environment node
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { query, pool } from '@/lib/db/client';
+
+/**
+ * Mode sombre — préférence PERSONNELLE, BACK-OFFICE UNIQUEMENT (migration
+ * 0114). Demande explicite de reprendre un mode sombre déjà préparé puis
+ * retiré (#187) : il était réglable par poste de caisse, et deux caisses
+ * d'une même boutique pouvaient alors afficher des habillages différents
+ * aux yeux des clients. La caisse garde donc un habillage unique, imposé —
+ * seul le back-office (vu par une seule personne, sur son propre écran)
+ * expose le réglage, mémorisé par utilisateur.
+ */
+const hasDb = !!process.env.DATABASE_URL;
+
+let currentUser: { id: string; organizationId: string; email: string; fullName: string; role: string };
+vi.mock('@/lib/auth/session', () => ({
+  readSessionFromCookie: async () => currentUser,
+}));
+
+const { PATCH: patchMe, GET: getMe } = await import('@/app/api/me/route');
+
+describe.skipIf(!hasDb)('Mode sombre back-office — API /api/me', () => {
+  let userId: string;
+
+  beforeAll(async () => {
+    const org = await query<{ id: string }>(
+      `INSERT INTO organizations (name, legal_name) VALUES ($1, $1) RETURNING id`,
+      [`Test Dark Mode ${randomUUID()}`],
+    );
+    const organizationId = org.rows[0]!.id;
+    const user = await query<{ id: string }>(
+      `INSERT INTO users (organization_id, email, password_hash, full_name, role)
+       VALUES ($1, $2, 'x', 'Testeur', 'owner') RETURNING id`,
+      [organizationId, `dark-${randomUUID()}@example.test`],
+    );
+    userId = user.rows[0]!.id;
+    currentUser = { id: userId, organizationId, email: 'x', fullName: 'Testeur', role: 'owner' };
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('désactivé par défaut (migration 0114)', async () => {
+    const { rows } = await query<{ bo_dark_mode: boolean }>(
+      `SELECT bo_dark_mode FROM users WHERE id = $1`, [userId],
+    );
+    expect(rows[0]!.bo_dark_mode).toBe(false);
+  });
+
+  it('PATCH active la préférence, persistée pour CE compte', async () => {
+    const res = await patchMe(new Request('https://x.test/api/me', {
+      method: 'PATCH', body: JSON.stringify({ bo_dark_mode: true }),
+    }));
+    expect(res.status).toBe(200);
+    const { rows } = await query<{ bo_dark_mode: boolean }>(
+      `SELECT bo_dark_mode FROM users WHERE id = $1`, [userId],
+    );
+    expect(rows[0]!.bo_dark_mode).toBe(true);
+  });
+
+  it('GET /api/me renvoie l\'utilisateur après activation (pas d\'erreur)', async () => {
+    const res = await getMe();
+    expect(res.status).toBe(200);
+  });
+
+  it('PATCH redésactive la préférence', async () => {
+    await patchMe(new Request('https://x.test/api/me', {
+      method: 'PATCH', body: JSON.stringify({ bo_dark_mode: false }),
+    }));
+    const { rows } = await query<{ bo_dark_mode: boolean }>(
+      `SELECT bo_dark_mode FROM users WHERE id = $1`, [userId],
+    );
+    expect(rows[0]!.bo_dark_mode).toBe(false);
+  });
+
+  it('valeur non booléenne rejetée (422)', async () => {
+    const res = await patchMe(new Request('https://x.test/api/me', {
+      method: 'PATCH', body: JSON.stringify({ bo_dark_mode: 'oui' }),
+    }));
+    expect(res.status).toBe(422);
+  });
+});
+
+describe('Mode sombre — jamais exposé à la caisse', () => {
+  const shell = readFileSync('components/AppShell.tsx', 'utf8');
+  const leftRail = readFileSync('components/LeftRail.tsx', 'utf8');
+  const css = readFileSync('app/globals.css', 'utf8');
+
+  it('AppShell ne pose data-bo-dark que dans la branche back-office', () => {
+    const idx = shell.indexOf('if (backOffice) {');
+    expect(idx).toBeGreaterThan(-1);
+    const elseIdx = shell.indexOf('} else {', idx);
+    const branch = shell.slice(idx, elseIdx);
+    expect(branch).toMatch(/setAttribute\('data-bo-dark', '1'\)/);
+    const afterElse = shell.slice(elseIdx, elseIdx + 300);
+    expect(afterElse).toMatch(/removeAttribute\('data-bo-dark'\)/);
+  });
+
+  it('ne réintroduit ni data-mode ni prefers-color-scheme (verrou historique #187)', () => {
+    expect(shell).not.toMatch(/setAttribute\('data-mode'/);
+    expect(shell).not.toMatch(/prefers-color-scheme/);
+    expect(css).not.toMatch(/\bdata-mode\b/);
+  });
+
+  it('le bouton du rail n\'existe que dans la branche back-office (avant le rail caisse)', () => {
+    const boIdx = leftRail.indexOf('if (backOffice) {');
+    const caisseIdx = leftRail.indexOf('href="/caisse"');
+    const toggleIdx = leftRail.indexOf("onClick={onToggleDarkMode}");
+    expect(boIdx).toBeGreaterThan(-1);
+    expect(caisseIdx).toBeGreaterThan(boIdx);
+    expect(toggleIdx).toBeGreaterThan(boIdx);
+    expect(toggleIdx).toBeLessThan(caisseIdx);
+  });
+
+  it('le CSS sombre est scopé à body[data-bo="1"][data-bo-dark="1"], jamais un sélecteur global', () => {
+    const darkRuleCount = (css.match(/body\[data-bo="1"\]\[data-bo-dark="1"\]/g) ?? []).length;
+    expect(darkRuleCount).toBeGreaterThan(5);
+    // Pas de règle sombre qui s'appliquerait à data-bo-dark SEUL (sans data-bo="1").
+    expect(css).not.toMatch(/(?<!data-bo="1"\])\[data-bo-dark="1"\]/);
+  });
+
+  it('les réglages caisse (POSSettingsForm) ne mentionnent pas le mode sombre', () => {
+    const reglages = readFileSync('app/(app)/pos-settings/POSSettingsForm.tsx', 'utf8');
+    expect(reglages).not.toMatch(/[Mm]ode sombre/);
+  });
+});
