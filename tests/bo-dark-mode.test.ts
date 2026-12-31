@@ -153,4 +153,19 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
     const blocClair = css.slice(idxClair, finClair);
     expect(blocClair).not.toMatch(/--brand-primary/);
   });
+
+  // Retour terrain : la barre d'actions collante de la fiche produit
+  // (ProductFormModal.tsx) utilise `bg-white/95`, une classe Tailwind à PART
+  // ENTIÈRE (pas une variante de `.bg-white`) — la règle `.bg-white`
+  // existante ne la rattrape pas, elle restait un cadre blanc net au milieu
+  // d'une interface sombre.
+  it('les variantes d\'opacité de bg-white utilisées dans le code (bg-white/95, bg-white/90) sont rattrapées en mode sombre', () => {
+    const productForm = readFileSync('app/(app)/products/ProductFormModal.tsx', 'utf8');
+    expect(productForm).toMatch(/bg-white\/95/);
+    expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.bg-white\\\/95\s*\{/);
+
+    const customersList = readFileSync('app/(app)/customers/CustomersList.tsx', 'utf8');
+    expect(customersList).toMatch(/bg-white\/90/);
+    expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.bg-white\\\/90\s*\{/);
+  });
 });

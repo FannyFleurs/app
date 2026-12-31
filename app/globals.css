@@ -421,6 +421,13 @@ body[data-bo="1"][data-bo-dark="1"] .border-accent-soft-line {
    qu'une imbrication CSS apparaît ailleurs dans la feuille, sans le plugin
    `tailwindcss/nesting` (non configuré ici). */
 body[data-bo="1"][data-bo-dark="1"] .bg-white   { background-color: var(--surface) !important; }
+/* Variantes d'opacité de `bg-white` (barre d'actions collante d'une fiche,
+   boutons flottants d'une liste) : une classe Tailwind à part entière
+   (`bg-white\/95`, `bg-white\/90`…), pas rattrapée par la règle `.bg-white`
+   ci-dessus — elle restait un cadre blanc net au milieu d'une interface
+   sombre. */
+body[data-bo="1"][data-bo-dark="1"] .bg-white\/95 { background-color: color-mix(in srgb, var(--surface) 95%, transparent) !important; }
+body[data-bo="1"][data-bo-dark="1"] .bg-white\/90 { background-color: color-mix(in srgb, var(--surface) 90%, transparent) !important; }
 /* `surface` est une couleur littérale du thème Tailwind (#FFFFFF), pas une
    variable : sans cette ligne, `bg-surface` restait un aplat blanc franc au
    milieu d'une interface sombre. */
