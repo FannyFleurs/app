@@ -185,4 +185,21 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
     expect(overlay).toMatch(/sm:bg-white\b/);
     expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.sm\\:bg-white\s*\{/);
   });
+
+  // Demande explicite : la barre système (theme-color — barre d'adresse
+  // Android, titre d'une PWA installée, barre d'outils iOS) doit elle aussi
+  // suivre le mode sombre. Avant, l'effet qui la pose la forçait au BLANC
+  // de façon inconditionnelle à chaque navigation (y compris en mode
+  // sombre, où elle restait donc blanche au-dessus d'une app sombre).
+  it('la couleur de la barre système (theme-color) suit le mode sombre en back-office, jamais en caisse', () => {
+    const appShell = readFileSync('components/AppShell.tsx', 'utf8');
+    const idx = appShell.indexOf("meta.name = 'theme-color'");
+    expect(idx).toBeGreaterThan(-1);
+    const idxEffectStart = appShell.lastIndexOf('useEffect(() => {', idx);
+    const idxEffectEnd = appShell.indexOf('}, [pathname, backOffice, dark]);', idxEffectStart);
+    expect(idxEffectEnd).toBeGreaterThan(idxEffectStart);
+    const effect = appShell.slice(idxEffectStart, idxEffectEnd);
+    // Sombre uniquement si BO + dark à la fois : jamais pour la caisse.
+    expect(effect).toMatch(/\(backOffice && dark\)\s*\?\s*'#0F1115'\s*:\s*'#FFFFFF'/);
+  });
 });

@@ -180,8 +180,13 @@ export default function AppShell({
   // de Safari (en haut / en bas) propre à chaque iPhone. En blanc, la barre
   // système prolonge l'en-tête sans rupture.
   //
+  // Mode sombre (back-office uniquement) : même logique, mais avec --bg du
+  // thème sombre (#0F1115 — voir globals.css) au lieu du blanc, pour que la
+  // barre système suive elle aussi. La caisse n'est jamais concernée (`dark`
+  // ne peut être vrai que si `backOffice` l'est aussi, voir plus haut).
+  //
   // La dépendance à `pathname` reste : Next.js ré-applique la `themeColor` du
-  // viewport racine à chaque navigation ; on ré-affirme donc le blanc après
+  // viewport racine à chaque navigation ; on ré-affirme donc la couleur après
   // chaque changement de route (sans quoi une valeur héritée pourrait revenir).
   useEffect(() => {
     let meta = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null;
@@ -190,8 +195,8 @@ export default function AppShell({
       meta.name = 'theme-color';
       document.head.appendChild(meta);
     }
-    meta.content = '#FFFFFF';
-  }, [pathname]);
+    meta.content = (backOffice && dark) ? '#0F1115' : '#FFFFFF';
+  }, [pathname, backOffice, dark]);
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
