@@ -858,123 +858,157 @@ export default function ProductFormModal({
 
             {/* 6. REMISE ET PROMOTION — remise permanente ou programmée sur une
                 période (même mécanisme que la page Opérations commerciales,
-                ici à l'unité, depuis la fiche de l'article). */}
-            <section className="rounded-xl border border-border bg-white p-3 sm:p-4">
-              <div className="mb-3">
-                <h3 className="font-semibold text-ink">6. Remise et promotion</h3>
-                <p className="text-sm text-ink-soft">
-                  Remise affichée sur l&apos;étiquette et appliquée en caisse — en
-                  permanence, ou seulement sur une période (ex. soldes).
-                </p>
-              </div>
+                ici à l'unité, depuis la fiche de l'article). Repliable comme
+                les sections secondaires ci-dessous : un badge dans l'en-tête
+                garde la remise visible même repliée. */}
+            <details className="group rounded-xl border border-border bg-white">
+              <summary className="flex cursor-pointer list-none items-center justify-between p-3 sm:p-4">
+                <div className="flex items-start gap-3">
+                  <div>
+                    <h3 className="font-semibold text-ink">6. Remise et promotion</h3>
+                    <p className="text-sm text-ink-soft">
+                      Remise affichée sur l&apos;étiquette et appliquée en
+                      caisse — en permanence, ou seulement sur une période
+                      (ex. soldes).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {form.discount_type && parseAmount(form.discount_value) > 0 && (
+                    <span className="chip bg-success/10 text-success">
+                      −{form.discount_value}{form.discount_type === 'percent' ? '\u00A0%' : '\u00A0€'}
+                    </span>
+                  )}
+                  <span className="text-xl text-ink-soft transition-transform group-open:rotate-180">⌄</span>
+                </div>
+              </summary>
 
-              <div className="flex gap-2">
-                <select
-                  className="input h-11 flex-1"
-                  value={form.discount_type}
-                  onChange={(e) => {
-                    const discount_type = e.target.value as '' | 'percent' | 'amount';
-                    setForm({
-                      ...form,
-                      discount_type,
-                      // Pas de remise => pas de période à conserver non plus.
-                      ...(discount_type ? {} : { discount_starts_at: '', discount_ends_at: '' }),
-                    });
-                  }}
-                >
-                  <option value="">Aucune remise</option>
-                  <option value="percent">Pourcentage (%)</option>
-                  <option value="amount">Montant (€)</option>
-                </select>
-
-                {form.discount_type && (
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    className="input h-11 w-28"
-                    value={form.discount_value}
-                    onChange={(e) =>
+              <div className="border-t border-border px-3 pb-4 pt-3 sm:px-4">
+                <div className="flex gap-2">
+                  <select
+                    className="input h-11 flex-1"
+                    value={form.discount_type}
+                    onChange={(e) => {
+                      const discount_type = e.target.value as '' | 'percent' | 'amount';
                       setForm({
                         ...form,
-                        discount_value: e.target.value.replace(/[^0-9.,]/g, ''),
-                      })
-                    }
-                    placeholder={form.discount_type === 'percent' ? '20' : '5,00'}
-                  />
-                )}
-              </div>
+                        discount_type,
+                        // Pas de remise => pas de période à conserver non plus.
+                        ...(discount_type ? {} : { discount_starts_at: '', discount_ends_at: '' }),
+                      });
+                    }}
+                  >
+                    <option value="">Aucune remise</option>
+                    <option value="percent">Pourcentage (%)</option>
+                    <option value="amount">Montant (€)</option>
+                  </select>
 
-              {form.discount_type && parseAmount(form.discount_value) > 0 && (() => {
-                const price = parseAmount(form.sale_price_ttc);
-                const raw =
-                  form.discount_type === 'percent'
-                    ? price * (1 - parseAmount(form.discount_value) / 100)
-                    : price - parseAmount(form.discount_value);
-                const discounted = Math.max(0, raw);
-
-                return (
-                  <div className="mt-2 text-sm">
-                    <span className="mr-2 text-ink-soft line-through">
-                      {price.toFixed(2)} €
-                    </span>
-                    <span className="font-semibold text-success">
-                      {discounted.toFixed(2)} €
-                    </span>
-                  </div>
-                );
-              })()}
-
-              {form.discount_type && (
-                <div className="mt-3 border-t border-border pt-3">
-                  {form.discount_starts_at || form.discount_ends_at ? (
-                    <>
-                      <div className="mb-2 flex items-center justify-between">
-                        <span className="text-sm font-medium text-ink">Période (promotion)</span>
-                        <button
-                          type="button"
-                          className="text-xs text-ink-soft underline"
-                          onClick={() => setForm({ ...form, discount_starts_at: '', discount_ends_at: '' })}
-                        >
-                          Rendre permanente (retirer les dates)
-                        </button>
-                      </div>
-                      <DateRangePicker
-                        from={form.discount_starts_at || todayIso()}
-                        to={form.discount_ends_at || todayIso()}
-                        onChange={(from, to) => setForm({ ...form, discount_starts_at: from, discount_ends_at: to })}
-                      />
-                      {(() => {
-                        const today = todayIso();
-                        if (form.discount_starts_at && today < form.discount_starts_at) {
-                          return <p className="mt-2 text-xs text-warning">Programmée — pas encore active.</p>;
-                        }
-                        if (form.discount_ends_at && today > form.discount_ends_at) {
-                          return <p className="mt-2 text-xs text-danger">Terminée — n&apos;est plus appliquée.</p>;
-                        }
-                        return <p className="mt-2 text-xs text-success">Active en ce moment.</p>;
-                      })()}
-                    </>
-                  ) : (
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm text-ink-soft">
-                        Remise permanente, sans date de fin.
-                      </span>
-                      <button
-                        type="button"
-                        className="btn-ghost text-xs"
-                        onClick={() => setForm({
+                  {form.discount_type && (
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      className="input h-11 w-28"
+                      value={form.discount_value}
+                      onChange={(e) =>
+                        setForm({
                           ...form,
-                          discount_starts_at: todayIso(),
-                          discount_ends_at: addDaysIso(todayIso(), 30),
-                        })}
-                      >
-                        + Limiter à une période (promo)
-                      </button>
-                    </div>
+                          discount_value: e.target.value.replace(/[^0-9.,]/g, ''),
+                        })
+                      }
+                      placeholder={form.discount_type === 'percent' ? '20' : '5,00'}
+                    />
+                  )}
+
+                  {form.discount_type && (
+                    <button
+                      type="button"
+                      className="btn-ghost text-danger whitespace-nowrap"
+                      onClick={() => setForm({
+                        ...form,
+                        discount_type: '',
+                        discount_value: '',
+                        discount_starts_at: '',
+                        discount_ends_at: '',
+                      })}
+                    >
+                      Supprimer la remise
+                    </button>
                   )}
                 </div>
-              )}
-            </section>
+
+                {form.discount_type && parseAmount(form.discount_value) > 0 && (() => {
+                  const price = parseAmount(form.sale_price_ttc);
+                  const raw =
+                    form.discount_type === 'percent'
+                      ? price * (1 - parseAmount(form.discount_value) / 100)
+                      : price - parseAmount(form.discount_value);
+                  const discounted = Math.max(0, raw);
+
+                  return (
+                    <div className="mt-2 text-sm">
+                      <span className="mr-2 text-ink-soft line-through">
+                        {price.toFixed(2)} €
+                      </span>
+                      <span className="font-semibold text-success">
+                        {discounted.toFixed(2)} €
+                      </span>
+                    </div>
+                  );
+                })()}
+
+                {form.discount_type && (() => {
+                  const hasPeriod = !!(form.discount_starts_at || form.discount_ends_at);
+                  return (
+                    <div className="mt-3 border-t border-border pt-3">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                            !hasPeriod ? 'border-accent-deep bg-accent-soft text-accent-deep' : 'border-border text-ink-soft hover:bg-gray-50'
+                          }`}
+                          onClick={() => setForm({ ...form, discount_starts_at: '', discount_ends_at: '' })}
+                        >
+                          Remise permanente
+                        </button>
+                        <button
+                          type="button"
+                          className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                            hasPeriod ? 'border-accent-deep bg-accent-soft text-accent-deep' : 'border-border text-ink-soft hover:bg-gray-50'
+                          }`}
+                          onClick={() => setForm({
+                            ...form,
+                            discount_starts_at: form.discount_starts_at || todayIso(),
+                            discount_ends_at: form.discount_ends_at || addDaysIso(todayIso(), 30),
+                          })}
+                        >
+                          Promotion (période définie)
+                        </button>
+                      </div>
+
+                      {hasPeriod && (
+                        <div className="mt-3">
+                          <DateRangePicker
+                            from={form.discount_starts_at || todayIso()}
+                            to={form.discount_ends_at || todayIso()}
+                            onChange={(from, to) => setForm({ ...form, discount_starts_at: from, discount_ends_at: to })}
+                          />
+                          {(() => {
+                            const today = todayIso();
+                            if (form.discount_starts_at && today < form.discount_starts_at) {
+                              return <p className="mt-2 text-xs text-warning">Programmée — pas encore active.</p>;
+                            }
+                            if (form.discount_ends_at && today > form.discount_ends_at) {
+                              return <p className="mt-2 text-xs text-danger">Terminée — n&apos;est plus appliquée.</p>;
+                            }
+                            return <p className="mt-2 text-xs text-success">Active en ce moment.</p>;
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </details>
 
             {/* 5. REFERENCES */}
             <details className="group rounded-xl border border-border bg-white">
