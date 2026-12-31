@@ -133,12 +133,24 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
   // marque/du thème (--brand-primary-deep, jamais neutralisé par
   // data-bo="1" — voir :root) : sans redéfinition pour le mode sombre, il
   // restait de la même couleur vive alors que tout le reste du BO
-  // s'assombrissait.
-  it('--brand-primary-deep est assombri en mode sombre (le rail suit, pas de couleur vive figée)', () => {
+  // s'assombrissait. Demande explicite ensuite : le même fond que la page
+  // (--bg) en mode sombre, pas une version juste assombrie de la couleur de
+  // marque — le mode clair garde la sidebar colorée, inchangé.
+  it('--brand-primary-deep prend le même fond que la page (--bg) en mode sombre (le rail ne garde pas une couleur vive figée)', () => {
     const idx = css.indexOf('body[data-bo="1"][data-bo-dark="1"] {');
     expect(idx).toBeGreaterThan(-1);
     const fin = css.indexOf('\n}', idx);
     const bloc = css.slice(idx, fin);
-    expect(bloc).toMatch(/--brand-primary-deep:\s*color-mix\(in srgb, var\(--brand-primary\)/);
+    expect(bloc).toMatch(/--brand-primary-deep:\s*var\(--bg\)/);
+  });
+
+  it('le mode clair garde --brand-primary-deep dans les tons de la marque (jamais redéfini hors mode sombre)', () => {
+    const idxClair = css.indexOf('body[data-bo="1"] {');
+    const idxSombre = css.indexOf('body[data-bo="1"][data-bo-dark="1"] {');
+    expect(idxClair).toBeGreaterThan(-1);
+    expect(idxSombre).toBeGreaterThan(idxClair);
+    const finClair = css.indexOf('\n}', idxClair);
+    const blocClair = css.slice(idxClair, finClair);
+    expect(blocClair).not.toMatch(/--brand-primary/);
   });
 });

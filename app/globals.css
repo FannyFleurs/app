@@ -163,13 +163,13 @@ body[data-bo="1"][data-bo-dark="1"] {
      tons RÉELS de la marque/du thème choisi (--brand-primary-deep comme
      fond plein, jamais neutralisé par data-bo="1" — voir le commentaire de
      :root) : sans cette redéfinition, il restait de la même couleur vive
-     en mode sombre, alors que tout le reste du BO s'assombrit. On le
-     fonce donc à son tour, en conservant une pointe de la teinte choisie
-     (contrairement à --primary-deep ci-dessus, mélangé au BLANC : ici
-     c'est un FOND plein, pas un texte/accent sur fond sombre, donc le sens
-     inverse). --brand-primary-soft reste inchangé : l'accentuation claire
-     sur fond sombre est déjà le langage visuel des thèmes charcoal/navy. */
-  --brand-primary-deep: color-mix(in srgb, var(--brand-primary) 35%, #0A0C0F);
+     en mode sombre, alors que tout le reste du BO s'assombrit. Demande
+     explicite : le même fond que la page (--bg), pas une version juste
+     assombrie de la couleur de marque — en mode sombre uniquement, le mode
+     clair garde la sidebar colorée inchangée. --brand-primary-soft reste
+     inchangé : l'accentuation claire sur fond sombre est déjà le langage
+     visuel des thèmes charcoal/navy. */
+  --brand-primary-deep: var(--bg);
 
   /* Encre de <body> elle-même — indispensable : `.text-ink` est un
      sélecteur de DESCENDANT, il ne s'applique pas à <body>, qui porte
