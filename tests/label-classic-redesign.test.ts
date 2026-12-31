@@ -7,11 +7,12 @@ import { LABEL_DEFAULTS, type LabelSettings } from '@/lib/settings/label';
 import { type LabelProduct } from '@/lib/services/label-print-core';
 
 /**
- * Refonte du gabarit CLASSIQUE (soldes/promo non concernés) : fond blanc,
- * pas de bandeau, désignation en haut, prix DOMINANT centré, séparateur,
- * QR carré en bas à droite. Demande explicite, cahier des charges détaillé +
- * visuel de référence (étiquette « Rosier buisson « Pierre de Ronsard » »,
- * 24,90 €, sans remise, sans SKU).
+ * 2ᵉ refonte du gabarit CLASSIQUE (soldes/promo non concernés) : fond blanc,
+ * pas de bandeau NI de séparateur, désignation en haut, prix IMPOSANT calé
+ * en bas à gauche (65-70 % de la largeur totale), QR réduit (≈20 % de la
+ * hauteur totale) en bas à droite, aligné sur la même ligne de base que le
+ * prix. Trois éléments seulement, espace central blanc. Demande explicite,
+ * cahier des charges détaillé.
  */
 
 const SETTINGS: LabelSettings = { ...LABEL_DEFAULTS, width_mm: 50, height_mm: 30 };
@@ -30,6 +31,7 @@ describe('Prix — les 5 valeurs demandées, sans débordement, dominant', () =>
       const tw = estimateWidthMm(price.lines[0]!, price.fontMm, true);
       expect(tw, `${prix} €`).toBeLessThanOrEqual(usable + 0.01);
       expect(price.fontMm, `${prix} €`).toBeGreaterThan(name.fontMm);
+      expect(price.align, `${prix} €`).toBe('left');
     });
   }
 
@@ -68,12 +70,19 @@ describe('Désignations — courte, longue, très longue', () => {
   });
 });
 
-describe('QR — lisibilité (carré, marge, position)', () => {
-  it('hauteur ≈ 25 % de la hauteur totale de l\'étiquette', () => {
+describe('QR — lisibilité (carré, marge, position), réduit et aligné avec le prix', () => {
+  it('hauteur ≈ 20 % de la hauteur totale de l\'étiquette', () => {
     const r = computeLabelLayout(produit(), SETTINGS);
     const qr = r.blocks.find((b) => b.kind === 'barcode')!;
-    expect(qr.hMm / r.heightMm).toBeGreaterThan(0.18);
-    expect(qr.hMm / r.heightMm).toBeLessThan(0.30);
+    expect(qr.hMm / r.heightMm).toBeGreaterThan(0.14);
+    expect(qr.hMm / r.heightMm).toBeLessThan(0.23);
+  });
+
+  it('son bas est aligné avec le bas des chiffres du prix', () => {
+    const r = computeLabelLayout(produit(), SETTINGS);
+    const qr = r.blocks.find((b) => b.kind === 'barcode')!;
+    const price = r.blocks.find((b) => b.kind === 'price')!;
+    expect(qr.yMm + qr.hMm).toBeCloseTo(price.yMm + price.hMm, 1);
   });
 
   it('reste un carré (jamais déformé) sur tous les formats courants', () => {
@@ -93,10 +102,9 @@ describe('QR — lisibilité (carré, marge, position)', () => {
     expect(qrSvg(null)).toBeNull();
   });
 
-  it('rien n\'est ajouté autour du QR (pas de texte, pictogramme ou mention)', () => {
+  it('rien n\'est ajouté autour du QR : seulement 3 éléments (nom, prix, QR)', () => {
     const r = computeLabelLayout(produit(), SETTINGS);
-    const autour = r.blocks.filter((b) => b.kind !== 'barcode' && b.kind !== 'name' && b.kind !== 'price' && b.kind !== 'separator');
-    expect(autour).toHaveLength(0); // sku absent par défaut ici
+    expect(r.blocks.map((b) => b.kind).sort()).toEqual(['barcode', 'name', 'price'].sort());
   });
 });
 

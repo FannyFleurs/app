@@ -95,12 +95,17 @@ export function sansEspaceFine(text: string): string {
 }
 
 /**
- * Trace une ligne centrée dans la boîte, en resserrant la police si la mesure
- * réelle dépasse l'estimation du moteur de mise en page. On ne réélargit
- * jamais : la boîte fait foi, quitte à imprimer un poil plus petit.
+ * Trace une ligne dans la boîte (centrée, ou calée à gauche), en resserrant
+ * la police si la mesure réelle dépasse l'estimation du moteur de mise en
+ * page. On ne réélargit jamais : la boîte fait foi, quitte à imprimer un
+ * poil plus petit. Renvoie la largeur ET le bord gauche réellement dessinés
+ * (utiles à l'appelant pour positionner un filet barré).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function drawCenteredLine(ctx: any, text0: string, boxXpx: number, boxWpx: number, baselineY: number, fontPx: number, bold: boolean): number {
+function drawCenteredLine(
+  ctx: any, text0: string, boxXpx: number, boxWpx: number, baselineY: number, fontPx: number, bold: boolean,
+  align: 'left' | 'center' = 'center',
+): { w: number; x0: number } {
   const text = sansEspaceFine(text0);
   const family = bold ? 'LabelBold' : 'LabelReg';
   let px = fontPx;
@@ -111,8 +116,9 @@ function drawCenteredLine(ctx: any, text0: string, boxXpx: number, boxWpx: numbe
     ctx.font = `${Math.round(px)}px ${family}`;
     w = ctx.measureText(text).width;
   }
-  ctx.fillText(text, Math.round(boxXpx + (boxWpx - w) / 2), Math.round(baselineY));
-  return w;
+  const x0 = align === 'left' ? boxXpx : boxXpx + (boxWpx - w) / 2;
+  ctx.fillText(text, Math.round(x0), Math.round(baselineY));
+  return { w, x0 };
 }
 
 /** Dessine le contenu d'UNE étiquette dans la case [offsetY, offsetY+contentH]. */
@@ -137,12 +143,6 @@ async function drawLabel(
   ctx.fillStyle = '#000000';
 
   for (const b of layout.blocks) {
-    if (b.kind === 'separator') {
-      const sepY = top + toPxY(b.yMm);
-      const h = Math.max(1, Math.round(toPxY(0.3)));
-      ctx.fillRect(Math.round(toPxX(b.xMm)), Math.round(sepY), Math.round(toPxX(b.wMm)), h);
-      continue;
-    }
     if (b.kind === 'barcode') {
       await drawQrCode(ctx, b, p, toPxX, toPxY, top);
       continue;
@@ -151,15 +151,15 @@ async function drawLabel(
     const lineH = toPxY(b.fontMm * 1.12);
     const boxX = toPxX(b.xMm);
     const boxW = toPxX(b.wMm);
+    const align = b.align ?? 'center';
     b.lines.forEach((line, i) => {
       // Ligne de base = haut de la ligne + hauteur de capitale : le texte
       // s'appuie sur le haut de sa boîte, ce qui rend les bandes prévisibles.
       const baseline = top + toPxY(b.yMm) + i * lineH + fontPx * CAP_RATIO;
-      const w = drawCenteredLine(ctx, line, boxX, boxW, baseline, fontPx, b.bold);
+      const { w, x0 } = drawCenteredLine(ctx, line, boxX, boxW, baseline, fontPx, b.bold, align);
       if (b.strike) {
         const y = Math.round(baseline - fontPx * CAP_RATIO * 0.42);
-        const x0 = Math.round(boxX + (boxW - w) / 2);
-        ctx.fillRect(x0, y, Math.round(w), Math.max(1, Math.round(fontPx * 0.07)));
+        ctx.fillRect(Math.round(x0), y, Math.round(w), Math.max(1, Math.round(fontPx * 0.07)));
       }
     });
   }

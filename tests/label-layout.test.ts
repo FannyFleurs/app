@@ -4,17 +4,17 @@ import { LABEL_DEFAULTS, LABEL_SIZE_PRESETS, mergeLabelDefaults, type LabelSetti
 import { type LabelProduct } from '@/lib/services/label-print-core';
 
 /**
- * Mise en page des étiquettes — modèle CLASSIQUE (refonte, visuel de
- * référence à l'appui) : fond blanc, pas de bandeau ; désignation en haut,
- * centrée, auto-ajustée sur 2 lignes au plus ; prix DOMINANT, centré,
- * quasiment toute la largeur ; séparateur sous le prix ; QR carré en bas à
- * droite. Zones indicatives 20 % / 49 % / 31 % de la hauteur utile.
+ * Mise en page des étiquettes — modèle CLASSIQUE (2ᵉ refonte, cahier des
+ * charges détaillé) : fond blanc, pas de bandeau NI de séparateur ;
+ * désignation en haut, centrée, auto-ajustée sur 2 lignes au plus ; prix
+ * IMPOSANT, calé en bas à GAUCHE (65-70 % de la largeur TOTALE) ; QR réduit
+ * (≈20 % de la hauteur totale) en bas à droite, aligné sur la même ligne de
+ * base que le prix. Espace central blanc — seulement 3 éléments.
  *
  * Ces tests reprennent les défauts déjà constatés (nom tronqué, rendu
- * minuscule, débordement des bords) ET les proportions demandées. Ils
- * portent sur le moteur, seul endroit où ces décisions sont prises, et
- * valent donc pour les trois rendus qui le consomment (aperçu réglages,
- * repli HTML, bitmap thermique).
+ * minuscule, débordement des bords) ET les proportions/positions demandées.
+ * Ils portent sur le moteur, seul endroit où ces décisions sont prises, et
+ * valent donc pour les trois rendus qui le consomment.
  */
 
 const SHORT: LabelProduct = {
@@ -32,52 +32,62 @@ const settings = (over: Partial<LabelSettings> = {}): LabelSettings => ({
 /** Bas du bloc, marge de sécurité comprise. */
 const bottom = (b: { yMm: number; hMm: number }) => b.yMm + b.hMm;
 
-describe('Composition — nom en haut, prix dominant au centre, QR en bas à droite', () => {
-  it('place le nom tout en haut, le prix au-dessous, le QR en dernier', () => {
+describe('Composition — nom en haut, prix en bas à gauche, QR réduit en bas à droite', () => {
+  it('place le nom tout en haut ; prix et QR restent sous lui', () => {
     const { blocks, marginMm } = computeLabelLayout(LONG, settings({ show_sku: true }));
     expect(blocks[0]!.kind).toBe('name');
 
     const name = blocks.find((b) => b.kind === 'name')!;
     const price = blocks.find((b) => b.kind === 'price')!;
     const qr = blocks.find((b) => b.kind === 'barcode')!;
-    expect(name.yMm).toBeLessThan(price.yMm);
-    expect(price.yMm).toBeLessThan(qr.yMm);
-    // « En haut » veut dire contre la marge, pas « quelque part au-dessus ».
+    expect(bottom(name)).toBeLessThanOrEqual(price.yMm + 0.01);
+    expect(bottom(name)).toBeLessThanOrEqual(qr.yMm + 0.01);
     expect(name.yMm).toBeCloseTo(marginMm, 5);
   });
 
-  it('le prix est centré et occupe quasiment toute la largeur (pas de colonne partagée avec le QR)', () => {
-    const { blocks, widthMm, marginMm } = computeLabelLayout(SHORT, settings());
+  it('le prix est aligné à GAUCHE (pas centré), dans le coin inférieur gauche', () => {
+    const { blocks, marginMm, heightMm, marginBottomMm } = computeLabelLayout(SHORT, settings());
     const price = blocks.find((b) => b.kind === 'price')!;
-    const usable = widthMm - marginMm * 2;
-    // Boîte pleine largeur : c'est l'ajustement de police (pas la boîte) qui
-    // vise 85-90 % — voir le test dédié plus bas.
-    expect(price.wMm).toBeCloseTo(usable, 5);
+    expect(price.align).toBe('left');
+    expect(price.xMm).toBeCloseTo(marginMm, 5);
+    // Calé sur le bas (même ligne de base que le QR).
+    expect(bottom(price)).toBeCloseTo(heightMm - marginBottomMm, 1);
   });
 
-  it('le QR est un carré positionné en bas à droite', () => {
+  it('le prix occupe environ 65 à 70 % de la largeur TOTALE de l\'étiquette', () => {
+    for (const f of LABEL_SIZE_PRESETS) {
+      const { blocks, widthMm } = computeLabelLayout({ ...SHORT, sale_price_ttc: 24.90 }, settings({ width_mm: f.w, height_mm: f.h }));
+      const price = blocks.find((b) => b.kind === 'price')!;
+      const tw = estimateWidthMm(price.lines[0]!, price.fontMm, true);
+      expect.soft(tw / widthMm, `${f.w}×${f.h}`).toBeGreaterThan(0.60);
+      expect.soft(tw / widthMm, `${f.w}×${f.h}`).toBeLessThanOrEqual(0.70 + 0.02);
+    }
+  });
+
+  it('le QR est un carré en bas à droite, aligné sur la même ligne de base que le prix', () => {
     const { blocks, widthMm, marginMm } = computeLabelLayout(SHORT, settings());
     const qr = blocks.find((b) => b.kind === 'barcode')!;
+    const price = blocks.find((b) => b.kind === 'price')!;
     expect(qr.wMm).toBeCloseTo(qr.hMm, 5); // carré, jamais déformé
     expect(qr.xMm + qr.wMm).toBeCloseTo(widthMm - marginMm, 1);
+    expect(bottom(qr)).toBeCloseTo(bottom(price), 1);
   });
 
-  it('un séparateur apparaît sous le prix, large d\'environ 94 % de l\'étiquette', () => {
-    const { blocks, widthMm } = computeLabelLayout(SHORT, settings());
-    const sep = blocks.find((b) => b.kind === 'separator')!;
-    expect(sep).toBeTruthy();
-    expect(sep.wMm / widthMm).toBeCloseTo(0.94, 2);
-    const price = blocks.find((b) => b.kind === 'price')!;
-    expect(sep.yMm).toBeGreaterThanOrEqual(bottom(price) - 0.01);
+  it('le QR fait environ 20 % de la hauteur totale de l\'étiquette', () => {
+    for (const f of LABEL_SIZE_PRESETS) {
+      const { blocks, heightMm } = computeLabelLayout(SHORT, settings({ width_mm: f.w, height_mm: f.h }));
+      const qr = blocks.find((b) => b.kind === 'barcode')!;
+      expect.soft(qr.hMm / heightMm, `${f.w}×${f.h}`).toBeGreaterThan(0.14);
+      expect.soft(qr.hMm / heightMm, `${f.w}×${f.h}`).toBeLessThan(0.23);
+    }
   });
 
-  it('sans QR (réglage masqué), le séparateur reste : la composition ne s\'effondre pas', () => {
-    const { blocks } = computeLabelLayout(SHORT, settings({ show_barcode: false }));
-    expect(blocks.some((b) => b.kind === 'separator')).toBe(true);
-    expect(blocks.some((b) => b.kind === 'barcode')).toBe(false);
+  it('aucun séparateur : seulement 3 éléments (nom, prix, QR), l\'espace central reste blanc', () => {
+    const { blocks } = computeLabelLayout(SHORT, settings());
+    expect(blocks.map((b) => b.kind).sort()).toEqual(['barcode', 'name', 'price'].sort());
   });
 
-  it('sans QR, le prix NE grossit PAS (il occupait déjà toute la largeur)', () => {
+  it('sans QR (réglage masqué), le prix garde sa largeur visée — il n\'a jamais partagé l\'espace avec lui', () => {
     const avec = computeLabelLayout(SHORT, settings({ show_barcode: true }));
     const sans = computeLabelLayout(SHORT, settings({ show_barcode: false }));
     const p1 = avec.blocks.find((b) => b.kind === 'price')!;
@@ -86,21 +96,10 @@ describe('Composition — nom en haut, prix dominant au centre, QR en bas à dro
   });
 });
 
-describe('Prix — élément dominant, ajusté selon la largeur disponible', () => {
-  it('occupe environ 85 à 90 % de la largeur disponible sur les formats courants', () => {
-    for (const f of LABEL_SIZE_PRESETS) {
-      const { blocks, widthMm, marginMm } = computeLabelLayout({ ...SHORT, sale_price_ttc: 24.90 }, settings({ width_mm: f.w, height_mm: f.h }));
-      const price = blocks.find((b) => b.kind === 'price')!;
-      const usable = widthMm - marginMm * 2;
-      const textWidthMm = estimateWidthMm(price.lines[0]!, price.fontMm, true);
-      expect.soft(textWidthMm / usable, `${f.w}×${f.h}`).toBeGreaterThan(0.80);
-      expect.soft(textWidthMm / usable, `${f.w}×${f.h}`).toBeLessThanOrEqual(0.90 + 0.02);
-    }
-  });
-
+describe('Prix — élément dominant, ajusté selon la longueur, sans débordement', () => {
   it('s\'adapte automatiquement : un prix à 4 chiffres prend une police plus petite qu\'à 1 chiffre', () => {
-    const court = computeLabelLayout({ ...SHORT, sale_price_ttc: 7 }, settings()); // 7,00 €
-    const long = computeLabelLayout({ ...SHORT, sale_price_ttc: 1249.9 }, settings()); // 1 249,90 €
+    const court = computeLabelLayout({ ...SHORT, sale_price_ttc: 7 }, settings());
+    const long = computeLabelLayout({ ...SHORT, sale_price_ttc: 1249.9 }, settings());
     const fc = court.blocks.find((b) => b.kind === 'price')!.fontMm;
     const fl = long.blocks.find((b) => b.kind === 'price')!.fontMm;
     expect(fc).toBeGreaterThan(fl);
@@ -138,8 +137,6 @@ describe('Nom long', () => {
     };
     const { blocks } = computeLabelLayout(treslong, settings());
     const name = blocks.find((b) => b.kind === 'name')!;
-    // Le plancher de police peut forcer une coupure sur un nom extrême, mais
-    // jamais pour un nom de longueur réaliste comme celui-ci.
     expect(name.lines.join('')).not.toContain('…');
   });
 
@@ -177,10 +174,7 @@ describe('Tenue dans les bords', () => {
       for (const p of PRODUITS) {
         for (const sku of [false, true]) {
           const r = computeLabelLayout(p, settings({ width_mm: f.w, height_mm: f.h, show_sku: sku }));
-          // Le séparateur (94 % de la largeur TOTALE, demande explicite) déborde
-          // volontairement un peu plus que la marge de contenu sur les tout
-          // petits formats — ce n'est pas du contenu, juste un trait.
-          for (const b of r.blocks.filter((b) => b.kind !== 'separator')) {
+          for (const b of r.blocks) {
             const nom = `${f.w}×${f.h} ${b.kind}`;
             expect.soft(b.xMm, nom).toBeGreaterThanOrEqual(r.marginMm - 0.01);
             expect.soft(b.xMm + b.wMm, nom).toBeLessThanOrEqual(r.widthMm - r.marginMm + 0.01);
@@ -208,9 +202,7 @@ describe('Tenue dans les bords', () => {
       for (const p of [SHORT, LONG, remisé]) {
         for (const sku of [false, true]) {
           const r = computeLabelLayout(p, settings({ width_mm: f.w, height_mm: f.h, show_sku: sku }));
-          const rects = r.blocks
-            .filter((b) => b.kind !== 'separator') // trait fin, épaisseur nulle en mm — pas un bloc de contenu
-            .map((b) => ({ kind: b.kind, x0: b.xMm, x1: b.xMm + b.wMm, y0: b.yMm, y1: b.yMm + b.hMm }));
+          const rects = r.blocks.map((b) => ({ kind: b.kind, x0: b.xMm, x1: b.xMm + b.wMm, y0: b.yMm, y1: b.yMm + b.hMm }));
           for (let i = 0; i < rects.length; i++) {
             for (let j = i + 1; j < rects.length; j++) {
               const a = rects[i]!, b = rects[j]!;
@@ -227,12 +219,13 @@ describe('Tenue dans les bords', () => {
 });
 
 describe('Prix remisé', () => {
-  it('affiche l\'ancien prix barré au-dessus du nouveau', () => {
+  it('affiche l\'ancien prix barré au-dessus du nouveau, aligné à gauche lui aussi', () => {
     const p: LabelProduct = { ...SHORT, discount_type: 'percent', discount_value: 20 };
     const { blocks } = computeLabelLayout(p, settings());
     const ancien = blocks.find((b) => b.kind === 'price-old')!;
     const nouveau = blocks.find((b) => b.kind === 'price')!;
     expect(ancien.strike).toBe(true);
+    expect(ancien.align).toBe('left');
     expect(ancien.yMm).toBeLessThan(nouveau.yMm);
     expect(ancien.lines[0]).toContain('6,90');
     expect(nouveau.lines[0]).toContain('5,52');

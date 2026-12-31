@@ -26,10 +26,6 @@ export function oneLabelHtml(p: LabelProduct, s: LabelSettings): string {
 
   for (const b of layout.blocks) {
     const box = `left:${b.xMm}mm;top:${b.yMm}mm;width:${b.wMm}mm;`;
-    if (b.kind === 'separator') {
-      parts.push(`<div class="b" style="${box}height:0.3mm;background:#000"></div>`);
-      continue;
-    }
     if (b.kind === 'barcode') {
       const svg = p.barcode ? qrSvg(p.barcode) : null;
       const inner = svg
@@ -44,6 +40,7 @@ export function oneLabelHtml(p: LabelProduct, s: LabelSettings): string {
       `line-height:${b.fontMm * 1.12}mm`,
       b.bold ? 'font-weight:700' : 'font-weight:400',
       b.strike ? 'text-decoration:line-through' : '',
+      b.align === 'left' ? 'text-align:left' : '',
     ].filter(Boolean).join(';');
     // Une ligne par <div> en `nowrap` : le découpage vient du moteur, le
     // navigateur ne doit pas en refaire un autre avec ses propres métriques.

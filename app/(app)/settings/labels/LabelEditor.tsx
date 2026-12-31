@@ -19,8 +19,9 @@ import {
  * chaque élément à un point de l'étiquette empêche par construction de lui
  * donner une largeur, donc d'y faire tenir un nom sur deux lignes, et ne
  * survit pas à un changement de format. La composition est désormais fixe —
- * nom en haut, prix dominant au centre, QR en bas à droite sous un
- * séparateur — et seule la force relative de chaque élément reste réglable.
+ * nom en haut, prix imposant en bas à gauche, QR réduit en bas à droite,
+ * tous deux alignés sur la même ligne de base, espace central blanc — et
+ * seule la force relative de chaque élément reste réglable.
  */
 
 const SAMPLE: LabelProduct = {
@@ -34,8 +35,8 @@ const SAMPLE: LabelProduct = {
 const ELEMENTS: { key: LabelElementKey; label: string; hint: string; shown: (s: LabelSettings) => boolean }[] = [
   { key: 'name', label: 'Nom', hint: 'En haut, sur 2 lignes au plus', shown: (s) => s.show_name },
   { key: 'sku', label: 'Référence', hint: 'Sous le nom', shown: (s) => s.show_sku },
-  { key: 'price', label: 'Prix', hint: 'Élément dominant, au centre', shown: (s) => s.show_price },
-  { key: 'barcode', label: 'QR code', hint: 'En bas à droite', shown: (s) => s.show_barcode },
+  { key: 'price', label: 'Prix', hint: 'Imposant, en bas à gauche', shown: (s) => s.show_price },
+  { key: 'barcode', label: 'QR code', hint: 'Réduit, en bas à droite', shown: (s) => s.show_barcode },
 ];
 
 /** Aperçu fidèle : une boîte au ratio du format, remplie par le moteur. */
@@ -65,9 +66,6 @@ export function LabelPreview({ settings, product = SAMPLE, widthPx = 340 }: {
           // et ne donnait pas la même allure que l'étiquette sortie.
           fontFamily: 'LabelPrint, Arial, Helvetica, sans-serif',
         };
-        if (b.kind === 'separator') {
-          return <div key={i} style={{ ...base, height: mm(0.3), background: '#000' }} />;
-        }
         if (b.kind === 'barcode') {
           const bcSvg = product.barcode ? qrSvg(product.barcode) : null;
           return (
@@ -96,6 +94,7 @@ export function LabelPreview({ settings, product = SAMPLE, widthPx = 340 }: {
               lineHeight: mm(b.fontMm * 1.12),
               fontWeight: b.bold ? 700 : 400,
               textDecoration: b.strike ? 'line-through' : undefined,
+              textAlign: b.align === 'left' ? 'left' : 'center',
             }}
           >
             {/* Le découpage des lignes appartient au moteur : on interdit au
@@ -131,8 +130,8 @@ export default function LabelEditor({ settings, onChange, canEdit }: {
 
         <div className="flex-1 min-w-[240px] space-y-3">
           <p className="text-sm text-ink-soft">
-            La composition est fixe — nom en haut, prix dominant au centre, QR en bas
-            à droite — et s&apos;adapte au format : le même dessin, à la taille de l&apos;étiquette.
+            La composition est fixe — nom en haut, prix imposant en bas à gauche, QR
+            réduit en bas à droite — et s&apos;adapte au format : le même dessin, à la taille de l&apos;étiquette.
             Ajuste ci-dessous la force de chaque élément.
           </p>
           {ELEMENTS.filter((e) => e.shown(settings)).map((e) => {
