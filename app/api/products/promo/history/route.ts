@@ -14,6 +14,11 @@ export const dynamic = 'force-dynamic';
  * Le taux de remise affiché par article est l'INSTANTANÉ figé au moment du
  * lot (commercial_operation_batch_items.discount_pct, migration 0115), pas
  * la remise actuelle du produit — qui a pu changer depuis.
+ *
+ * `product_id` : ne renvoie que les lots contenant CET article — utilisé par
+ * la fiche produit (tuile Remise et promotion) pour retrouver si la remise
+ * en cours provient d'une opération commerciale, et proposer de la
+ * réimprimer (voir PATCH .../history/[id]), sans dupliquer cette logique.
  */
 export async function GET(req: Request) {
   const g = await requirePermission('products.write');
@@ -21,6 +26,7 @@ export async function GET(req: Request) {
 
   const url = new URL(req.url);
   const storeId = url.searchParams.get('store_id') || null;
+  const productId = url.searchParams.get('product_id') || null;
 
   const { rows: batches } = await query<{
     id: string; op_name: string; starts_at: string; ends_at: string; status: string;
@@ -34,9 +40,13 @@ export async function GET(req: Request) {
        JOIN stores s ON s.id = b.store_id
       WHERE b.organization_id = $1
         AND ($2::uuid IS NULL OR b.store_id = $2::uuid)
+        AND ($3::uuid IS NULL OR EXISTS (
+              SELECT 1 FROM commercial_operation_batch_items i
+               WHERE i.batch_id = b.id AND i.product_id = $3::uuid
+            ))
       ORDER BY b.created_at DESC
       LIMIT 100`,
-    [g.user.organizationId, storeId],
+    [g.user.organizationId, storeId, productId],
   );
   if (batches.length === 0) return NextResponse.json({ batches: [] });
 

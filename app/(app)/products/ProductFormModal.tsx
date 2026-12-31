@@ -22,6 +22,10 @@ function addDaysIso(iso: string, n: number): string {
   const dt = new Date(y!, m! - 1, d! + n);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
+function frDateCourt(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
 
 interface Product {
   id: string; name: string; short_description: string | null;
@@ -181,7 +185,12 @@ export default function ProductFormModal({
     category_id: product?.category_id ?? '',
     supplier_id: product?.supplier_id ?? '',
     discount_type: (product?.discount_type ?? '') as '' | 'percent' | 'amount',
-    discount_value: product?.discount_value != null ? String(product.discount_value) : '',
+    // round2(Number(...)) : la colonne est numeric(12,4), renvoyée en CHAÎNE
+    // par pg ("30.0000") — round2 attend un number, lui passer la chaîne
+    // telle quelle fait une concaténation (`+` sur une chaîne), pas une
+    // addition, d'où un Math.round(NaN). Sans ce correctif, le champ
+    // affichait aussi ces zéros inutiles dès le rechargement de la fiche.
+    discount_value: product?.discount_value != null ? String(round2(Number(product.discount_value))) : '',
     discount_starts_at: product?.discount_starts_at ?? '',
     discount_ends_at: product?.discount_ends_at ?? '',
     visible_in_pos: product?.visible_in_pos ?? true,
@@ -211,6 +220,53 @@ export default function ProductFormModal({
   const [inlineBusy, setInlineBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [archiving, setArchiving] = useState(false);
+
+  // Remise liée à une opération commerciale (Soldes…) : si la remise en
+  // cours provient d'un lot préparé via Opérations commerciales, on
+  // retrouve ce lot pour proposer de réimprimer l'étiquette À BANDEAU (avec
+  // le nom de l'opération) — distincte de l'étiquette classique imprimée
+  // par ailleurs sur cette fiche. Jamais à la création (pas encore d'id).
+  const [linkedBatch, setLinkedBatch] = useState<{
+    id: string; op_name: string; starts_at: string; ends_at: string; printed: boolean;
+  } | null>(null);
+  const [reprinting, setReprinting] = useState(false);
+  const [reprintMsg, setReprintMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!product?.id) return;
+    void (async () => {
+      const r = await fetch(`/api/products/promo/history?product_id=${product.id}`);
+      if (!r.ok) return;
+      const j = await r.json().catch(() => null) as {
+        batches?: { id: string; op_name: string; starts_at: string; ends_at: string;
+          items: { product_id: string; printed: boolean }[] }[];
+      } | null;
+      // Le plus récent en premier (tri serveur) : c'est la dernière opération
+      // ayant concerné cet article, qu'elle soit déjà imprimée ou non.
+      const b = j?.batches?.[0];
+      const item = b?.items.find((i) => i.product_id === product.id);
+      setLinkedBatch(b && item ? { id: b.id, op_name: b.op_name, starts_at: b.starts_at, ends_at: b.ends_at, printed: item.printed } : null);
+    })();
+  }, [product?.id]);
+
+  async function reprintPromoLabel() {
+    if (!linkedBatch || !product?.id) return;
+    setReprinting(true); setReprintMsg(null);
+    const pct = parseAmount(form.discount_value);
+    const r = await fetch(`/api/products/promo/history/${linkedBatch.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product_id: product.id, discount_pct: pct }),
+    });
+    if (r.ok) {
+      setLinkedBatch({ ...linkedBatch, printed: false });
+      setReprintMsg(
+        `Étiquette "${linkedBatch.op_name}" repassée en attente d'impression (période du ${frDateCourt(linkedBatch.starts_at)} au ${frDateCourt(linkedBatch.ends_at)}) — reprenez l'impression depuis la caisse, page Étiquettes.`,
+      );
+    } else {
+      setReprintMsg('Échec de la demande de réimpression.');
+    }
+    setReprinting(false);
+  }
 
   // Photo de l'article : capturée (appareil) ou existante. Enregistrée via
   // l'endpoint dédié après la sauvegarde (la data URL est trop grande pour le
@@ -856,6 +912,95 @@ export default function ProductFormModal({
               </div>
             </section>
 
+            {/* 5. REFERENCES */}
+            <details className="group rounded-xl border border-border bg-white">
+              <summary className="flex cursor-pointer list-none items-center justify-between p-3 sm:p-4">
+                <div className="flex items-start gap-3">
+                  <div>
+                    <h3 className="font-semibold text-ink">5. Références et codes-barres</h3>
+                    <p className="text-sm text-ink-soft">
+                      SKU, code-barres principal et codes additionnels.
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xl text-ink-soft transition-transform group-open:rotate-180">⌄</span>
+              </summary>
+
+              <div className="border-t border-border px-3 pb-4 pt-3 sm:px-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <Field label="SKU">
+                    <input
+                      className="input h-11"
+                      value={form.sku}
+                      onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                    />
+                  </Field>
+
+                  <Field label="Code-barres principal">
+                    <div className="flex gap-2">
+                      <input
+                        className="input h-11 flex-1"
+                        value={form.barcode}
+                        onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                        placeholder="EAN-13"
+                        maxLength={13}
+                      />
+                      <button
+                        type="button"
+                        className="btn-soft whitespace-nowrap text-xs"
+                        onClick={() => setForm({ ...form, barcode: generateEan13('20') })}
+                      >
+                        Générer EAN
+                      </button>
+                    </div>
+                  </Field>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {form.extra_barcodes.map((code, idx) => (
+                    <div key={idx} className="flex gap-2">
+                      <input
+                        className="input h-11 flex-1"
+                        value={code}
+                        onChange={(e) => {
+                          const next = [...form.extra_barcodes];
+                          next[idx] = e.target.value;
+                          setForm({ ...form, extra_barcodes: next });
+                        }}
+                        placeholder="Code-barres supplémentaire"
+                        maxLength={80}
+                      />
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 text-danger"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            extra_barcodes: form.extra_barcodes.filter((_, i) => i !== idx),
+                          })
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    className="btn-soft text-xs"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        extra_barcodes: [...form.extra_barcodes, ''],
+                      })
+                    }
+                  >
+                    + Ajouter un code-barres
+                  </button>
+                </div>
+              </div>
+            </details>
+
             {/* 6. REMISE ET PROMOTION — remise permanente ou programmée sur une
                 période (même mécanisme que la page Opérations commerciales,
                 ici à l'unité, depuis la fiche de l'article). Repliable comme
@@ -1007,95 +1152,33 @@ export default function ProductFormModal({
                     </div>
                   );
                 })()}
-              </div>
-            </details>
 
-            {/* 5. REFERENCES */}
-            <details className="group rounded-xl border border-border bg-white">
-              <summary className="flex cursor-pointer list-none items-center justify-between p-3 sm:p-4">
-                <div className="flex items-start gap-3">
-                  <div>
-                    <h3 className="font-semibold text-ink">5. Références et codes-barres</h3>
-                    <p className="text-sm text-ink-soft">
-                      SKU, code-barres principal et codes additionnels.
-                    </p>
+                {linkedBatch && (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div>
+                        <span className="text-sm font-medium text-ink">
+                          Liée à l&apos;opération « {linkedBatch.op_name} »
+                        </span>
+                        <p className="text-xs text-ink-soft">
+                          Du {frDateCourt(linkedBatch.starts_at)} au {frDateCourt(linkedBatch.ends_at)} — étiquette{' '}
+                          {linkedBatch.printed ? 'déjà imprimée' : 'pas encore imprimée'}.
+                        </p>
+                      </div>
+                      {form.discount_type === 'percent' && parseAmount(form.discount_value) > 0 && (
+                        <button
+                          type="button"
+                          className="btn-soft text-xs whitespace-nowrap"
+                          disabled={reprinting}
+                          onClick={() => void reprintPromoLabel()}
+                        >
+                          {reprinting ? 'Envoi…' : "🖨 Réimprimer l'étiquette"}
+                        </button>
+                      )}
+                    </div>
+                    {reprintMsg && <p className="mt-2 text-xs text-success">{reprintMsg}</p>}
                   </div>
-                </div>
-                <span className="text-xl text-ink-soft transition-transform group-open:rotate-180">⌄</span>
-              </summary>
-
-              <div className="border-t border-border px-3 pb-4 pt-3 sm:px-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <Field label="SKU">
-                    <input
-                      className="input h-11"
-                      value={form.sku}
-                      onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                    />
-                  </Field>
-
-                  <Field label="Code-barres principal">
-                    <div className="flex gap-2">
-                      <input
-                        className="input h-11 flex-1"
-                        value={form.barcode}
-                        onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                        placeholder="EAN-13"
-                        maxLength={13}
-                      />
-                      <button
-                        type="button"
-                        className="btn-soft whitespace-nowrap text-xs"
-                        onClick={() => setForm({ ...form, barcode: generateEan13('20') })}
-                      >
-                        Générer EAN
-                      </button>
-                    </div>
-                  </Field>
-                </div>
-
-                <div className="mt-3 space-y-2">
-                  {form.extra_barcodes.map((code, idx) => (
-                    <div key={idx} className="flex gap-2">
-                      <input
-                        className="input h-11 flex-1"
-                        value={code}
-                        onChange={(e) => {
-                          const next = [...form.extra_barcodes];
-                          next[idx] = e.target.value;
-                          setForm({ ...form, extra_barcodes: next });
-                        }}
-                        placeholder="Code-barres supplémentaire"
-                        maxLength={80}
-                      />
-                      <button
-                        type="button"
-                        className="btn-ghost px-3 text-danger"
-                        onClick={() =>
-                          setForm({
-                            ...form,
-                            extra_barcodes: form.extra_barcodes.filter((_, i) => i !== idx),
-                          })
-                        }
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-
-                  <button
-                    type="button"
-                    className="btn-soft text-xs"
-                    onClick={() =>
-                      setForm({
-                        ...form,
-                        extra_barcodes: [...form.extra_barcodes, ''],
-                      })
-                    }
-                  >
-                    + Ajouter un code-barres
-                  </button>
-                </div>
+                )}
               </div>
             </details>
 

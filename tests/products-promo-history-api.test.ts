@@ -108,6 +108,23 @@ describe.skipIf(!hasDb)('Historique des opérations commerciales — API', () =>
     expect(batches.some((b) => b.id === batchId)).toBe(true);
   });
 
+  it('GET history?product_id=... : ne renvoie que les lots contenant cet article (fiche produit)', async () => {
+    const autre = await query<{ id: string }>(
+      `INSERT INTO products (organization_id, category_id, name, tax_rate_id, sale_price_ttc)
+       VALUES ($1, $2, 'Autre article', $3, 9.90) RETURNING id`,
+      [organizationId, categoryId, taxRateId],
+    );
+    const autreId = autre.rows[0]!.id;
+
+    const avecLeBonArticle = await getHistory(new Request(`https://x.test/api/products/promo/history?product_id=${productId}`));
+    const { batches: b1 } = await avecLeBonArticle.json() as { batches: { id: string }[] };
+    expect(b1.some((b) => b.id === batchId)).toBe(true);
+
+    const avecUnAutreArticle = await getHistory(new Request(`https://x.test/api/products/promo/history?product_id=${autreId}`));
+    const { batches: b2 } = await avecUnAutreArticle.json() as { batches: { id: string }[] };
+    expect(b2.some((b) => b.id === batchId)).toBe(false);
+  });
+
   it('reste visible APRÈS impression (contrairement à la liste "en attente")', async () => {
     await patchBatch(new Request(`https://x.test/api/products/promo/batches/${batchId}`, {
       method: 'PATCH', body: JSON.stringify({ category_id: categoryId }),
