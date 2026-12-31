@@ -122,7 +122,7 @@ export function dernierMoteurJob(): MoteurJob { return dernierMoteur; }
  * l'impression reste juste. Ce qui compte, c'est que la boutique ne s'arrête
  * jamais sur un problème d'outil, et que la raison soit dite.
  */
-async function viaCputil(markup: () => Promise<string>): Promise<Buffer | null> {
+export async function viaCputil(markup: () => Promise<string>): Promise<Buffer | null> {
   if (!(await cputilDisponible())) {
     dernierMoteur = { moteur: 'starprnt-encoder', raison: `CPUtil absent : ${cputilPath()}` };
     // eslint-disable-next-line no-console

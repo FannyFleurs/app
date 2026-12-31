@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
-import { MAX_LABELS_PER_JOB } from '@/lib/services/cloudprnt/starprnt';
+import { MAX_LABELS_PER_JOB, dernierMoteurJob } from '@/lib/services/cloudprnt/starprnt';
 import { buildPromoLabelsStarPrnt, countPromoLabels } from '@/lib/services/cloudprnt/promo-starprnt';
 import { renderPromoLabelBitmap } from '@/lib/services/cloudprnt/promo-label-render';
 import { PROMO_LABEL_DEFAULTS, type PromoLabelSettings } from '@/lib/services/promo-label-print';
@@ -46,6 +47,36 @@ describe('buildPromoLabelsStarPrnt — un job, N étiquettes indépendantes', ()
 
   it('refuse un lot vide', async () => {
     await expect(buildPromoLabelsStarPrnt([], SETTINGS)).rejects.toThrow();
+  });
+});
+
+describe('buildPromoLabelsStarPrnt — préfère TOUJOURS CPUtil, comme le moteur classique', () => {
+  // Régression réelle (retour terrain) : une première version de ce moteur
+  // n'utilisait QUE l'encodage direct (star-prnt-encoder), en l'estimant
+  // « déjà un chemin de production éprouvé » — alors que ce repli enveloppe
+  // `[feed: black-mark]` de LF/CR (0c0a0d…), et la ligne qui SUIT l'avance
+  // décalait l'étiquette suivante d'une ligne : marge haute en trop, visible
+  // dès la deuxième étiquette d'un lot. Le moteur classique s'en protège en
+  // préférant TOUJOURS CPUtil quand il est présent (bin/cputil/, versionné) ;
+  // ce test vérifie que le moteur promo fait maintenant de même.
+
+  it('utilise markup+cputil quand CPUtil est présent (dernierMoteurJob)', async () => {
+    const job = await buildPromoLabelsStarPrnt([{ product: PRODUIT, qty: 2 }], SETTINGS);
+    expect(job.length).toBeGreaterThan(0);
+    expect(dernierMoteurJob().moteur).toBe('markup+cputil');
+  });
+
+  it('l\'avance de marque est l\'octet nu (0c1b), pas enveloppé de LF/CR (0c0a0d1b)', async () => {
+    const job = await buildPromoLabelsStarPrnt([{ product: PRODUIT, qty: 2 }], SETTINGS);
+    const hex = job.toString('hex');
+    expect((hex.match(/0c1b/g) ?? []).length).toBe(2);
+    expect(hex).not.toMatch(/0c0a0d1b/);
+  });
+
+  it('le code source passe par viaCputil + buildPromoLabelsMarkup (chemin nominal), avec repli direct', () => {
+    const src = readFileSync('lib/services/cloudprnt/promo-starprnt.ts', 'utf8');
+    expect(src).toMatch(/viaCputil\(\(\) => buildPromoLabelsMarkup/);
+    expect(src).toMatch(/encoderDirect/);
   });
 });
 
