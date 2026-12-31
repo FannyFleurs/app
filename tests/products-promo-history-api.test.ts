@@ -165,6 +165,25 @@ describe.skipIf(!hasDb)('Historique des opérations commerciales — API', () =>
     expect(b.items[0]!.printed).toBe(false);
   });
 
+  it('PATCH .../[id] avec mark_printed:true : marque l\'article imprimé tout de suite (impression directe réussie)', async () => {
+    const res = await patchItem(new Request(`https://x.test/api/products/promo/history/${batchId}`, {
+      method: 'PATCH', body: JSON.stringify({ product_id: productId, discount_pct: 45, mark_printed: true }),
+    }), { params: { id: batchId } });
+    expect(res.status).toBe(200);
+
+    // Seul article du lot, désormais imprimé => le lot bascule "printed".
+    const detail = await getBatch(new Request(`https://x.test/api/products/promo/batches/${batchId}`), { params: { id: batchId } });
+    const dj = await detail.json() as { batch: { status: string } };
+    expect(dj.batch.status).toBe('printed');
+
+    const hist = await getHistory(new Request(`https://x.test/api/products/promo/history?store_id=${storeId}`));
+    const { batches } = await hist.json() as { batches: { id: string; status: string; items: { discount_pct: number; printed: boolean }[] }[] };
+    const b = batches.find((x) => x.id === batchId)!;
+    expect(b.status).toBe('printed');
+    expect(b.items[0]!.discount_pct).toBe(45);
+    expect(b.items[0]!.printed).toBe(true);
+  });
+
   it('PATCH .../[id] : lot ou article inconnu renvoie 404', async () => {
     const res1 = await patchItem(new Request('https://x.test/api/products/promo/history/00000000-0000-0000-0000-000000000000', {
       method: 'PATCH', body: JSON.stringify({ product_id: productId, discount_pct: 10 }),

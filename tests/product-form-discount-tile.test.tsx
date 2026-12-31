@@ -29,16 +29,35 @@ const PRODUCT_WITH_DISCOUNT = {
   discount_value: '30.0000' as unknown as number,
 };
 
-function mockFetch(opts: { history?: { batches: unknown[] } } = {}) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+function mockFetch(opts: {
+  history?: { batches: unknown[] };
+  promoPrinter?: { label: string } | null;
+  printOk?: boolean;
+} = {}) {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : null });
     if (url.startsWith('/api/categories')) return { ok: true, json: async () => ({ categories: [] }) } as unknown as Response;
     if (url.startsWith('/api/suppliers')) return { ok: true, json: async () => ({ suppliers: [] }) } as unknown as Response;
     if (url.startsWith('/api/me')) return { ok: true, json: async () => ({ stores: [] }) } as unknown as Response;
+    if (url.startsWith('/api/products/promo/history/')) {
+      // PATCH d'un lot précis (réimpression/mise à jour du taux).
+      return { ok: true, json: async () => ({ ok: true }) } as unknown as Response;
+    }
     if (url.startsWith('/api/products/promo/history')) {
       return { ok: true, json: async () => (opts.history ?? { batches: [] }) } as unknown as Response;
     }
+    if (url.startsWith('/api/cloudprnt/printers/label')) {
+      return { ok: true, json: async () => ({ printer: opts.promoPrinter ?? null }) } as unknown as Response;
+    }
+    if (url.startsWith('/api/cloudprnt/print-promo-labels')) {
+      return (opts.printOk ?? true)
+        ? ({ ok: true, json: async () => ({ ok: true, job_id: 'job-1', printer: opts.promoPrinter?.label, count: 1 }) } as unknown as Response)
+        : ({ ok: false, json: async () => ({ error: 'NO_PRINTER' }) } as unknown as Response);
+    }
     return { ok: true, json: async () => ({}) } as unknown as Response;
   }));
+  return calls;
 }
 
 beforeEach(() => { /* chaque test stub son propre fetch */ });
@@ -105,7 +124,7 @@ describe('Fiche produit — tuile Remise et promotion', () => {
     mockFetch({
       history: {
         batches: [{
-          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31',
+          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31', store_id: 'store-1',
           items: [{ product_id: 'prod-1', printed: true }],
         }],
       },
@@ -119,11 +138,64 @@ describe('Fiche produit — tuile Remise et promotion', () => {
     expect(screen.getByText(/Réimprimer l'étiquette/)).toBeTruthy();
   });
 
+  it('aucune imprimante CloudPRNT connue pour la boutique : repli — repasse en attente, invite à imprimer depuis la caisse', async () => {
+    mockFetch({
+      history: {
+        batches: [{
+          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31', store_id: 'store-1',
+          items: [{ product_id: 'prod-1', printed: true }],
+        }],
+      },
+      promoPrinter: null,
+    });
+    render(
+      <ProductFormModal product={PRODUCT_WITH_DISCOUNT} taxRates={TAX_RATES} categories={[]} onClose={() => {}} onSaved={() => {}} backOffice />,
+    );
+    fireEvent.click(screen.getByText('6. Remise et promotion').closest('summary')!);
+    await waitFor(() => expect(screen.getByText(/Réimprimer l'étiquette/)).toBeTruthy());
+    fireEvent.click(screen.getByText(/Réimprimer l'étiquette/));
+    await waitFor(() => expect(screen.getByText(/repassée en attente d'impression/)).toBeTruthy());
+    expect(screen.getByText(/depuis la caisse, page Étiquettes/)).toBeTruthy();
+  });
+
+  it('imprimante CloudPRNT connue pour la boutique de l\'opération : imprime DIRECTEMENT, sans passer par la page Étiquettes', async () => {
+    const calls = mockFetch({
+      history: {
+        batches: [{
+          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31', store_id: 'store-1',
+          items: [{ product_id: 'prod-1', printed: false }],
+        }],
+      },
+      promoPrinter: { label: 'Comptoir' },
+    });
+    render(
+      <ProductFormModal product={PRODUCT_WITH_DISCOUNT} taxRates={TAX_RATES} categories={[]} onClose={() => {}} onSaved={() => {}} backOffice />,
+    );
+    fireEvent.click(screen.getByText('6. Remise et promotion').closest('summary')!);
+    await waitFor(() => expect(screen.getByText(/Réimprimer l'étiquette/)).toBeTruthy());
+    fireEvent.click(screen.getByText(/Réimprimer l'étiquette/));
+
+    await waitFor(() => expect(screen.getByText(/imprimée directement sur « Comptoir »/)).toBeTruthy());
+
+    const printCall = calls.find((c) => c.url.startsWith('/api/cloudprnt/print-promo-labels'))!;
+    expect(printCall).toBeTruthy();
+    const body = printCall.body as { entries: { product: { discountPct: number } }[]; store_id: string; settings: { opName: string } };
+    expect(body.store_id).toBe('store-1');
+    expect(body.entries[0]!.product.discountPct).toBe(30);
+    expect(body.settings.opName).toBe('SOLDES');
+
+    // La mise à jour historique suit, avec mark_printed:true (pas de
+    // repassage en attente puisqu'elle vient d'être imprimée directement).
+    const markCall = calls.find((c) => c.url === '/api/products/promo/history/batch-1' && c.method === 'PATCH')!;
+    expect(markCall).toBeTruthy();
+    expect((markCall.body as { mark_printed?: boolean }).mark_printed).toBe(true);
+  });
+
   it('sans remise active, pas de section "liée à une opération" même si un lot existe', async () => {
     mockFetch({
       history: {
         batches: [{
-          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31',
+          id: 'batch-1', op_name: 'SOLDES', starts_at: '2026-01-01', ends_at: '2026-01-31', store_id: 'store-1',
           items: [{ product_id: 'prod-1', printed: true }],
         }],
       },

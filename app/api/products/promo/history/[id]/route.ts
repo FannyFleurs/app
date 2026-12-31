@@ -41,13 +41,19 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
 const patchSchema = z.object({
   product_id: z.string().uuid(),
   discount_pct: z.number().min(1).max(95),
+  // true : l'appelant vient d'imprimer CET article directement (CloudPRNT,
+  // voir /api/cloudprnt/print-promo-labels) — l'article est marqué imprimé
+  // tout de suite, au lieu de repasser en attente pour la caisse. Par
+  // défaut false : comportement historique (repasse en attente).
+  mark_printed: z.boolean().optional(),
 });
 
 /**
- * Modifie le taux de remise d'UN article du lot, et le repasse en attente
- * d'impression — il réapparaît dans la file de la caisse (page Étiquettes),
- * où se fait réellement l'impression : le back-office ne touche jamais
- * directement l'imprimante (voir LabelsManager.tsx).
+ * Modifie le taux de remise d'UN article du lot. Par défaut, le repasse en
+ * attente d'impression — il réapparaît dans la file de la caisse (page
+ * Étiquettes). Avec `mark_printed: true` (après une impression directe
+ * réussie depuis cette même fiche produit), le marque imprimé tout de
+ * suite à la place.
  *
  * Met à jour le produit (remise réellement appliquée) ET l'instantané du
  * lot (historique fidèle à ce qui a été réellement imprimé par la suite).
@@ -57,7 +63,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if ('response' in g) return g.response;
   const parsed = await parseJson(req, patchSchema);
   if ('response' in parsed) return parsed.response;
-  const { product_id, discount_pct } = parsed.data;
+  const { product_id, discount_pct, mark_printed } = parsed.data;
 
   const batch = await query<{ id: string; starts_at: string; ends_at: string }>(
     `SELECT id, starts_at::text, ends_at::text FROM commercial_operation_batches
@@ -83,15 +89,32 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       [product_id, g.user.organizationId, discount_pct, starts_at, ends_at],
     );
     await client.query(
-      `UPDATE commercial_operation_batch_items SET discount_pct = $2, printed_at = NULL WHERE id = $1`,
+      `UPDATE commercial_operation_batch_items
+          SET discount_pct = $2, printed_at = ${mark_printed ? 'now()' : 'NULL'}
+        WHERE id = $1`,
       [itemId, discount_pct],
     );
-    // Au moins un article redevient « pas encore imprimé » : le lot reparaît
-    // dans la file d'attente de la caisse.
-    await client.query(
-      `UPDATE commercial_operation_batches SET status = 'pending' WHERE id = $1`,
-      [params.id],
-    );
+    if (mark_printed) {
+      // Imprimé directement : le lot passe "imprimé" seulement si TOUS ses
+      // articles le sont désormais (même règle que le marquage par
+      // catégorie, voir batches/[id]/route.ts).
+      const { rows } = await client.query<{ reste: string }>(
+        `SELECT count(*) AS reste FROM commercial_operation_batch_items
+          WHERE batch_id = $1 AND printed_at IS NULL`,
+        [params.id],
+      );
+      await client.query(
+        `UPDATE commercial_operation_batches SET status = $2 WHERE id = $1`,
+        [params.id, Number(rows[0]!.reste) === 0 ? 'printed' : 'pending'],
+      );
+    } else {
+      // Au moins un article redevient « pas encore imprimé » : le lot
+      // reparaît dans la file d'attente de la caisse.
+      await client.query(
+        `UPDATE commercial_operation_batches SET status = 'pending' WHERE id = $1`,
+        [params.id],
+      );
+    }
   });
 
   await audit({
@@ -100,7 +123,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     action: 'products.promo.item_update',
     entityType: 'commercial_operation_batch_item',
     entityId: itemId,
-    payload: { batch_id: params.id, product_id, discount_pct },
+    payload: { batch_id: params.id, product_id, discount_pct, mark_printed: !!mark_printed },
   });
 
   return NextResponse.json({ ok: true });

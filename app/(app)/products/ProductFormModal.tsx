@@ -227,8 +227,12 @@ export default function ProductFormModal({
   // le nom de l'opération) — distincte de l'étiquette classique imprimée
   // par ailleurs sur cette fiche. Jamais à la création (pas encore d'id).
   const [linkedBatch, setLinkedBatch] = useState<{
-    id: string; op_name: string; starts_at: string; ends_at: string; printed: boolean;
+    id: string; op_name: string; starts_at: string; ends_at: string; printed: boolean; store_id: string;
   } | null>(null);
+  // Imprimante CloudPRNT étiquettes de LA BOUTIQUE DE L'OPÉRATION (pas celle
+  // du poste, absente en back-office) : si connue, l'impression est directe,
+  // sinon repli sur l'ancien comportement (file d'attente à la caisse).
+  const [promoCloudPrinter, setPromoCloudPrinter] = useState<string | null>(null);
   const [reprinting, setReprinting] = useState(false);
   const [reprintMsg, setReprintMsg] = useState<string | null>(null);
 
@@ -238,14 +242,20 @@ export default function ProductFormModal({
       const r = await fetch(`/api/products/promo/history?product_id=${product.id}`);
       if (!r.ok) return;
       const j = await r.json().catch(() => null) as {
-        batches?: { id: string; op_name: string; starts_at: string; ends_at: string;
+        batches?: { id: string; op_name: string; starts_at: string; ends_at: string; store_id: string;
           items: { product_id: string; printed: boolean }[] }[];
       } | null;
       // Le plus récent en premier (tri serveur) : c'est la dernière opération
       // ayant concerné cet article, qu'elle soit déjà imprimée ou non.
       const b = j?.batches?.[0];
       const item = b?.items.find((i) => i.product_id === product.id);
-      setLinkedBatch(b && item ? { id: b.id, op_name: b.op_name, starts_at: b.starts_at, ends_at: b.ends_at, printed: item.printed } : null);
+      if (!b || !item) { setLinkedBatch(null); return; }
+      setLinkedBatch({ id: b.id, op_name: b.op_name, starts_at: b.starts_at, ends_at: b.ends_at, printed: item.printed, store_id: b.store_id });
+      const rc = await fetch(`/api/cloudprnt/printers/label?store_id=${encodeURIComponent(b.store_id)}`);
+      if (rc.ok) {
+        const pc = (await rc.json().catch(() => null))?.printer as { label: string } | null;
+        setPromoCloudPrinter(pc?.label ?? null);
+      }
     })();
   }, [product?.id]);
 
@@ -253,6 +263,44 @@ export default function ProductFormModal({
     if (!linkedBatch || !product?.id) return;
     setReprinting(true); setReprintMsg(null);
     const pct = parseAmount(form.discount_value);
+
+    if (promoCloudPrinter) {
+      // Impression directe : même imprimante/file que la page Étiquettes
+      // (/api/cloudprnt/print-promo-labels), pour CET article seul.
+      const resPrint = await fetch('/api/cloudprnt/print-promo-labels', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entries: [{
+            product: { name: form.name, barcode: form.barcode || null, sale_price_ttc: parseAmount(form.sale_price_ttc), discountPct: pct },
+            qty: 1,
+          }],
+          store_id: linkedBatch.store_id,
+          settings: {
+            opName: linkedBatch.op_name,
+            dateLabel: `Du ${frDateCourt(linkedBatch.starts_at).slice(0, 5)} au ${frDateCourt(linkedBatch.ends_at).slice(0, 5)}`,
+            codeKind: 'qr',
+          },
+        }),
+      });
+      if (resPrint.ok) {
+        const rMark = await fetch(`/api/products/promo/history/${linkedBatch.id}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ product_id: product.id, discount_pct: pct, mark_printed: true }),
+        });
+        if (rMark.ok) {
+          setLinkedBatch({ ...linkedBatch, printed: true });
+          setReprintMsg(`Étiquette "${linkedBatch.op_name}" imprimée directement sur « ${promoCloudPrinter} ».`);
+          setReprinting(false);
+          return;
+        }
+      }
+      setReprintMsg("Échec de l'impression directe — réessayez, ou imprimez depuis la caisse (page Étiquettes).");
+      setReprinting(false);
+      return;
+    }
+
+    // Pas d'imprimante CloudPRNT connue pour cette boutique : repli sur le
+    // comportement existant (file d'attente, à imprimer depuis la caisse).
     const r = await fetch(`/api/products/promo/history/${linkedBatch.id}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ product_id: product.id, discount_pct: pct }),
@@ -260,7 +308,7 @@ export default function ProductFormModal({
     if (r.ok) {
       setLinkedBatch({ ...linkedBatch, printed: false });
       setReprintMsg(
-        `Étiquette "${linkedBatch.op_name}" repassée en attente d'impression (période du ${frDateCourt(linkedBatch.starts_at)} au ${frDateCourt(linkedBatch.ends_at)}) — reprenez l'impression depuis la caisse, page Étiquettes.`,
+        `Aucune imprimante CloudPRNT connue pour cette boutique — étiquette "${linkedBatch.op_name}" repassée en attente d'impression (période du ${frDateCourt(linkedBatch.starts_at)} au ${frDateCourt(linkedBatch.ends_at)}), à reprendre depuis la caisse, page Étiquettes.`,
       );
     } else {
       setReprintMsg('Échec de la demande de réimpression.');
