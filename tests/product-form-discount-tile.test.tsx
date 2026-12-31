@@ -40,6 +40,9 @@ function mockFetch(opts: {
     if (url.startsWith('/api/categories')) return { ok: true, json: async () => ({ categories: [] }) } as unknown as Response;
     if (url.startsWith('/api/suppliers')) return { ok: true, json: async () => ({ suppliers: [] }) } as unknown as Response;
     if (url.startsWith('/api/me')) return { ok: true, json: async () => ({ stores: [] }) } as unknown as Response;
+    if (url.startsWith('/api/settings/labels')) {
+      return { ok: true, json: async () => ({ settings: { width_mm: 50, height_mm: 30, show_name: true, show_barcode: true, show_price: true, show_discount: true, show_sku: false, layout: {}, print_offset_y_mm: 0 } }) } as unknown as Response;
+    }
     if (url.startsWith('/api/products/promo/history/')) {
       // PATCH d'un lot précis (réimpression/mise à jour du taux).
       return { ok: true, json: async () => ({ ok: true }) } as unknown as Response;
@@ -208,5 +211,27 @@ describe('Fiche produit — tuile Remise et promotion', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/products/promo/history')));
     // Pas de remise => pas de bouton de réimpression, quel que soit l'historique.
     expect(screen.queryByText(/Réimprimer l'étiquette/)).toBeNull();
+  });
+});
+
+describe('Fiche produit — "Imprimer étiquette" (classique), résolution de l\'imprimante en back-office', () => {
+  it('un article rattaché à UNE SEULE boutique : la boutique de l\'article résout l\'imprimante, même sans poste apparié', async () => {
+    mockFetch();
+    const product = { ...PRODUCT_NO_DISCOUNT, store_ids: ['store-unique'] };
+    render(
+      <ProductFormModal product={product} taxRates={TAX_RATES} categories={[]} onClose={() => {}} onSaved={() => {}} backOffice />,
+    );
+    fireEvent.click(screen.getByText('Imprimer étiquette'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/cloudprnt/printers/label?store_id=store-unique')));
+  });
+
+  it('un article rattaché à PLUSIEURS boutiques : aucune boutique choisie au hasard (ambiguïté assumée)', async () => {
+    mockFetch();
+    const product = { ...PRODUCT_NO_DISCOUNT, store_ids: ['store-a', 'store-b'] };
+    render(
+      <ProductFormModal product={product} taxRates={TAX_RATES} categories={[]} onClose={() => {}} onSaved={() => {}} backOffice />,
+    );
+    fireEvent.click(screen.getByText('Imprimer étiquette'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/cloudprnt/printers/label'));
   });
 });

@@ -1626,8 +1626,12 @@ export default function ProductFormModal({
             discount_value: form.discount_type ? parseAmount(form.discount_value) : null,
           }}
           // Boutique du poste : sélectionne l'imprimante étiquettes de CETTE
-          // boutique quand plusieurs sont déclarées.
-          storeId={posteStoreOverride ?? null}
+          // boutique quand plusieurs sont déclarées. En back-office (pas de
+          // poste apparié), repli sur la boutique de l'article s'il n'en a
+          // qu'une seule — sans ambiguïté, pas la peine de rouvrir la page
+          // Étiquettes pour un article qui n'est de toute façon rattaché
+          // qu'à une seule boutique.
+          storeId={posteStoreOverride ?? (form.store_ids.length === 1 ? form.store_ids[0]! : null)}
           onClose={() => setShowLabel(false)}
         />
       )}
