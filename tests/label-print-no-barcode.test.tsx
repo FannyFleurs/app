@@ -91,3 +91,46 @@ describe('Modale étiquette — bouton « Imprimer sans code-barres »', () => {
     expect((posted[1]!.body as { no_barcode?: boolean }).no_barcode).toBeUndefined();
   });
 });
+
+/**
+ * Retour terrain : l'imprimante CloudPRNT se révèle indisponible (NO_PRINTER)
+ * seulement au moment d'imprimer (pas au chargement de la modale, où elle
+ * était détectée active). L'ancien code tentait alors un repli navigateur
+ * automatique — mais APRÈS un `await` réseau, ce qui casse le geste
+ * utilisateur : la plupart des navigateurs bloquent silencieusement le
+ * popup, avec le message « Autorisez les fenêtres pop-up… » sans qu'aucun
+ * nouveau clic ne puisse jamais y remédier (la tentative automatique échoue
+ * à chaque fois, le bouton restant affiché en mode cloud).
+ */
+describe('Modale étiquette — imprimante CloudPRNT indisponible au moment d\'imprimer (NO_PRINTER)', () => {
+  it('ne tente PAS un repli navigateur automatique (popup bloqué de façon fiable) — bascule le bouton pour un nouveau clic DIRECT', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/settings/labels') {
+        return { ok: true, json: async () => ({ settings: { width_mm: 50, height_mm: 30, show_name: true, show_barcode: true, show_price: true, show_discount: true, show_sku: false, layout: {}, print_offset_y_mm: 0 } }) } as unknown as Response;
+      }
+      if (url.startsWith('/api/cloudprnt/printers/label')) {
+        return { ok: true, json: async () => ({ printer: { label: 'Comptoir' } }) } as unknown as Response;
+      }
+      if (url === '/api/cloudprnt/print-labels') {
+        return { ok: false, json: async () => ({ error: 'NO_PRINTER' }) } as unknown as Response;
+      }
+      return { ok: true, json: async () => ({}) } as unknown as Response;
+    }));
+
+    render(<LabelPrintModal product={PRODUCT} onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/🖨 Imprimer/)).toBeTruthy());
+
+    fireEvent.click(screen.getByText('1'));
+    fireEvent.click(screen.getByText(/🖨 Imprimer/));
+
+    // Le message invite à RECLIQUER, et le repli n'a PAS été tenté tout seul.
+    await waitFor(() => expect(screen.getByText(/cliquez à nouveau/i)).toBeTruthy());
+    expect(openPrintWindow).not.toHaveBeenCalled();
+
+    // Le bouton est redevenu « navigateur » (texte sans l'icône imprimante
+    // directe) : un nouveau clic est un geste DIRECT, qui peut ouvrir la
+    // fenêtre sans être bloqué.
+    fireEvent.click(screen.getByText("Imprimer l'étiquette"));
+    expect(openPrintWindow).toHaveBeenCalledTimes(1);
+  });
+});

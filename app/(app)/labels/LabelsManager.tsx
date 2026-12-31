@@ -252,7 +252,17 @@ export default function LabelsManager({ stores, defaultStoreId, lockStoreId }: {
       setTimeout(() => setCloudMsg(null), 4000);
     } else {
       const j = await r.json().catch(() => null);
-      setCloudMsg(j?.error === 'NO_PRINTER' ? 'Aucune imprimante CloudPRNT active.' : 'Échec de l’envoi à l’imprimante.');
+      if (j?.error === 'NO_PRINTER') {
+        // Sans ce basculement, le bouton reste scotché sur « cloud » (voir
+        // condition plus bas) et retente indéfiniment le même échec — aucun
+        // moyen d'imprimer sans recharger la page. Un nouveau clic sur le
+        // bouton, redevenu « navigateur », reste un geste direct : lui seul
+        // peut ouvrir la fenêtre sans être bloqué par le navigateur.
+        setCloudPrinter(null);
+        setCloudMsg('Aucune imprimante CloudPRNT active pour le moment — cliquez à nouveau sur « Imprimer tout » pour utiliser l\'impression par le navigateur.');
+      } else {
+        setCloudMsg('Échec de l’envoi à l’imprimante.');
+      }
     }
   }
 

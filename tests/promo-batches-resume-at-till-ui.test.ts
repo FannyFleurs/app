@@ -88,4 +88,26 @@ describe('Lots d\'opération commerciale — préparer (back-office) / reprendre
     expect(labelsManager).toMatch(/b\.categories\.map\(/);
     expect(labelsManager).not.toMatch(/async function printPromoBatch\b/);
   });
+
+  // Retour terrain (étiquettes CLASSIQUES, pas promo) : l'imprimante
+  // CloudPRNT se révèle indisponible seulement au moment d'imprimer (pas au
+  // chargement de la page, où elle était détectée active). Reproduit le
+  // même piège que printPromoCategory ci-dessus, mais sur printBatchCloud :
+  // sans bascule du bouton vers le repli navigateur, l'opérateur restait
+  // bloqué sur un bouton « cloud » qui échoue à chaque clic, sans AUCUN
+  // moyen d'imprimer sans recharger la page.
+  it('printBatchCloud bascule vers le repli navigateur sur NO_PRINTER (ne reste pas scotché sur le bouton cloud)', () => {
+    const idx = labelsManager.indexOf('async function printBatchCloud');
+    const end = labelsManager.indexOf('\n  }', idx);
+    const fn = labelsManager.slice(idx, end);
+    expect(fn).toMatch(/if \(j\?\.error === 'NO_PRINTER'\)/);
+    const branchIdx = fn.indexOf("if (j?.error === 'NO_PRINTER')");
+    const branch = fn.slice(branchIdx, fn.indexOf('} else {', branchIdx));
+    expect(branch).toMatch(/setCloudPrinter\(null\)/);
+    expect(branch).toMatch(/cliquez à nouveau/);
+    // Jamais de repli automatique ici (pas d'appel à printBatch/openPrintWindow
+    // dans cette branche) : passé l'await réseau, le geste utilisateur est
+    // perdu et la fenêtre serait bloquée silencieusement par le navigateur.
+    expect(branch).not.toMatch(/printBatch\(\)|openPrintWindow/);
+  });
 });

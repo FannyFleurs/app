@@ -82,10 +82,15 @@ export default function LabelPrintModal({
       const j = await r.json().catch(() => null);
       if (j?.error === 'NO_PRINTER') {
         // L'imprimante a été retirée ou désactivée entre-temps : on ne laisse
-        // pas l'opérateur sans solution, on bascule sur l'impression navigateur.
+        // pas l'opérateur sans solution, le bouton bascule sur l'impression
+        // navigateur — mais on n'ouvre PAS la fenêtre ici : passé ce premier
+        // `await`, l'appel n'est plus rattaché au clic d'origine, et la
+        // plupart des navigateurs bloquent alors le popup silencieusement
+        // (voir printPromoCategory dans LabelsManager.tsx, même piège). Un
+        // nouveau clic sur le bouton — redevenu « navigateur » après ce
+        // changement d'état — reste un geste direct, lui autorisé.
         setCloudPrinter(null);
-        setError('Aucune imprimante étiquettes active — impression par le navigateur.');
-        printLabels(opts);
+        setError('Aucune imprimante étiquettes active pour le moment — cliquez à nouveau sur « Imprimer » pour utiliser l\'impression par le navigateur.');
         return;
       }
       setError(j?.message
