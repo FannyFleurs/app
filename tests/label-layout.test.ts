@@ -240,6 +240,46 @@ describe('Prix remisé', () => {
   });
 });
 
+describe('Calage de l\'imprimante — borné, pour ne pas dévorer la marge basse du nouveau dessin', () => {
+  // Retour terrain réel : l'étiquette imprimée ne correspondait pas à
+  // l'aperçu — le prix flottait loin du bord bas, laissant un grand vide EN
+  // DESSOUS de lui. Cause : un calage (print_offset_y_mm, réglé pour
+  // l'ancien dessin, prix centré dans une bande généreuse) se traduit en
+  // grossissement de la marge basse — et le nouveau dessin ancre le prix et
+  // le QR DIRECTEMENT dessus. Sur une étiquette courte (23 mm imprimable),
+  // la même valeur de calage pouvait avaler plus de la moitié de la hauteur.
+  it('un gros calage négatif ne fait plus flotter le prix loin du bord bas', () => {
+    const base = computeLabelLayout(SHORT, settings({ height_mm: 23 }), 0);
+    const calé = computeLabelLayout(SHORT, settings({ height_mm: 23 }), -15); // valeur max autorisée
+    const priceBase = base.blocks.find((b) => b.kind === 'price')!;
+    const priceCalé = calé.blocks.find((b) => b.kind === 'price')!;
+    const gapBase = 23 - bottom(priceBase);
+    const gapCalé = 23 - bottom(priceCalé);
+    // Avant correctif : ce gap dépassait 18 mm sur une étiquette de 23 mm
+    // (plus des 3/4 de la hauteur). Il reste désormais dans une fourchette
+    // raisonnable, quelle que soit l'ampleur du calage stocké.
+    expect(gapCalé).toBeLessThan(10);
+    expect(gapCalé).toBeGreaterThanOrEqual(gapBase); // le calage reste un ajustement, pas un recul
+  });
+
+  it('le QR reste aligné avec le prix même avec un calage important', () => {
+    const r = computeLabelLayout(SHORT, settings({ height_mm: 23 }), -15);
+    const price = r.blocks.find((b) => b.kind === 'price')!;
+    const qr = r.blocks.find((b) => b.kind === 'barcode')!;
+    expect(bottom(qr)).toBeCloseTo(bottom(price), 1);
+  });
+
+  it('un calage modeste (usage réel probable) reste pratiquement sans effet visible sur le vide sous le prix', () => {
+    for (const f of LABEL_SIZE_PRESETS) {
+      const base = computeLabelLayout(SHORT, settings({ width_mm: f.w, height_mm: f.h }), 0);
+      const calé = computeLabelLayout(SHORT, settings({ width_mm: f.w, height_mm: f.h }), -2);
+      const gapBase = f.h - bottom(base.blocks.find((b) => b.kind === 'price')!);
+      const gapCalé = f.h - bottom(calé.blocks.find((b) => b.kind === 'price')!);
+      expect.soft(gapCalé - gapBase, `${f.w}×${f.h}`).toBeLessThan(2.1);
+    }
+  });
+});
+
 describe('Calage de l\'imprimante', () => {
   it("ne s'applique pas tant que l'appelant ne le demande pas", () => {
     const sans = computeLabelLayout(SHORT, settings({ print_offset_y_mm: -5 }));

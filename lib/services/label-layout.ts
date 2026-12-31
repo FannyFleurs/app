@@ -207,8 +207,21 @@ export function computeLabelLayout(p: LabelProduct, s: LabelSettings, shiftMm = 
   // Le calage se traduit en marges : ce qu'on retire en haut, on l'ajoute en
   // bas. Un filet de 0,4 mm reste réservé en haut — coller le texte au bord
   // n'apporte rien et le premier dixième de millimètre est rarement net.
-  const margin = Math.max(0.4, baseMargin + shiftMm);
-  const marginBottom = Math.max(MIN_BOTTOM_MM, baseBottom - shiftMm);
+  //
+  // L'effet du calage est borné à une fraction de la hauteur RÉELLE de
+  // l'étiquette, jamais à sa seule valeur brute (±15 mm, lib/settings/label.ts)
+  // : réglé pour l'ancien dessin (prix centré dans une bande généreuse), un
+  // calage de quelques millimètres à peine se voyait à peine. Le nouveau
+  // dessin ancre le prix et le QR directement sur la marge basse — sur une
+  // étiquette de 23 mm imprimable, la même valeur de calage pouvait à elle
+  // seule avaler plus de la moitié de la hauteur et laisser prix/QR flotter
+  // loin du bord, très loin de la ligne de base attendue. Constaté à
+  // l'impression réelle (pas seulement en aperçu, qui n'applique jamais le
+  // calage) : retour terrain.
+  const shiftCapMm = H * 0.2;
+  const effectiveShift = Math.max(-shiftCapMm, Math.min(shiftCapMm, shiftMm));
+  const margin = Math.max(0.4, baseMargin + effectiveShift);
+  const marginBottom = Math.max(MIN_BOTTOM_MM, baseBottom - effectiveShift);
   const usableW = Math.max(4, W - baseMargin * 2);
   const usableH = Math.max(4, H - margin - marginBottom);
 
