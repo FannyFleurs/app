@@ -168,4 +168,21 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
     expect(customersList).toMatch(/bg-white\/90/);
     expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.bg-white\\\/90\s*\{/);
   });
+
+  // Retour terrain : le cadre arrondi qui entoure chaque page du BO
+  // (AppShell.tsx, `md:rounded-2xl md:border md:border-border`) restait
+  // bordé de blanc (--border clair) en mode sombre. Cause différente du
+  // test précédent : ici c'est une variante à PRÉFIXE (`md:`), que
+  // Tailwind place dans sa propre media query sous un nom de classe
+  // distinct (`.md\:border-border`) — la règle `.border-border` (sans
+  // préfixe) ne la rattrape pas.
+  it('les variantes PRÉFIXÉES (md:, sm:…) des classes converties sont aussi rattrapées en mode sombre', () => {
+    const appShell = readFileSync('components/AppShell.tsx', 'utf8');
+    expect(appShell).toMatch(/md:border-border/);
+    expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.md\\:border-border\s*\{/);
+
+    const overlay = readFileSync('components/AllPagesOverlay.tsx', 'utf8');
+    expect(overlay).toMatch(/sm:bg-white\b/);
+    expect(css).toMatch(/body\[data-bo="1"\]\[data-bo-dark="1"\] \.sm\\:bg-white\s*\{/);
+  });
 });

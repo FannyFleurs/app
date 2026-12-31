@@ -451,3 +451,18 @@ body[data-bo="1"][data-bo-dark="1"] .text-warning   { color: color-mix(in srgb, 
 body[data-bo="1"][data-bo-dark="1"] .border-border    { border-color: var(--border) !important; }
 body[data-bo="1"][data-bo-dark="1"] .divide-border    > * + * { border-color: var(--border) !important; }
 
+/* Variantes à PRÉFIXE (sm:, md:…) : Tailwind les place dans leur propre
+   media query, sous un nom de classe distinct (`.md\:border-border`, pas
+   `.border-border`) — les règles ci-dessus ne les rattrapent pas. Repéré
+   sur le cadre arrondi qui entoure chaque page du BO (AppShell.tsx,
+   `md:rounded-2xl md:border md:border-border`) : sa bordure restait
+   blanche (--border clair) autour d'un fond déjà sombre. */
+@media (min-width: 768px) {
+  body[data-bo="1"][data-bo-dark="1"] .md\:border-border { border-color: var(--border) !important; }
+}
+/* Même repli clair/sombre pour le menu « Toutes les pages »
+   (AllPagesOverlay.tsx, `bg-bg sm:bg-white`). */
+@media (min-width: 640px) {
+  body[data-bo="1"][data-bo-dark="1"] .sm\:bg-white { background-color: var(--surface) !important; }
+}
+
