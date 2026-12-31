@@ -191,6 +191,10 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
   // suivre le mode sombre. Avant, l'effet qui la pose la forçait au BLANC
   // de façon inconditionnelle à chaque navigation (y compris en mode
   // sombre, où elle restait donc blanche au-dessus d'une app sombre).
+  //
+  // Demande de suivi : la même couleur que la page/la sidebar, pas une
+  // valeur dupliquée à la main — lue en CSS calculé (--bg), la même
+  // variable qui colore déjà la page et (via var(--bg)) la sidebar.
   it('la couleur de la barre système (theme-color) suit le mode sombre en back-office, jamais en caisse', () => {
     const appShell = readFileSync('components/AppShell.tsx', 'utf8');
     const idx = appShell.indexOf("meta.name = 'theme-color'");
@@ -199,7 +203,9 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
     const idxEffectEnd = appShell.indexOf('}, [pathname, backOffice, dark]);', idxEffectStart);
     expect(idxEffectEnd).toBeGreaterThan(idxEffectStart);
     const effect = appShell.slice(idxEffectStart, idxEffectEnd);
-    // Sombre uniquement si BO + dark à la fois : jamais pour la caisse.
-    expect(effect).toMatch(/\(backOffice && dark\)\s*\?\s*'#0F1115'\s*:\s*'#FFFFFF'/);
+    // Lue depuis --bg (même source que la page et la sidebar), pas une
+    // couleur dupliquée en dur ; sombre uniquement si BO + dark à la fois.
+    expect(effect).toMatch(/getComputedStyle\(document\.body\)\.getPropertyValue\('--bg'\)/);
+    expect(effect).toMatch(/\(backOffice && dark && bg\)\s*\?\s*bg\s*:\s*'#FFFFFF'/);
   });
 });

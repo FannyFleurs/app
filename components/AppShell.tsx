@@ -180,10 +180,16 @@ export default function AppShell({
   // de Safari (en haut / en bas) propre à chaque iPhone. En blanc, la barre
   // système prolonge l'en-tête sans rupture.
   //
-  // Mode sombre (back-office uniquement) : même logique, mais avec --bg du
-  // thème sombre (#0F1115 — voir globals.css) au lieu du blanc, pour que la
-  // barre système suive elle aussi. La caisse n'est jamais concernée (`dark`
-  // ne peut être vrai que si `backOffice` l'est aussi, voir plus haut).
+  // Mode sombre (back-office uniquement) : même fond que la page ET la
+  // sidebar (--bg — voir globals.css, déjà la source commune des deux
+  // depuis les précédents correctifs), pour que la barre système suive
+  // elle aussi. Lue en CSS calculé plutôt que dupliquée en dur ici : elle
+  // reste exacte même si --bg change un jour, sans synchronisation manuelle
+  // à refaire à deux endroits. La caisse n'est jamais concernée (`dark` ne
+  // peut être vrai que si `backOffice` l'est aussi, voir plus haut) — cet
+  // effet s'exécute après celui qui pose `data-bo-dark` (déclaré avant,
+  // donc appliqué en premier dans le même rendu), --bg y est donc déjà à
+  // jour au moment de la lecture.
   //
   // La dépendance à `pathname` reste : Next.js ré-applique la `themeColor` du
   // viewport racine à chaque navigation ; on ré-affirme donc la couleur après
@@ -195,7 +201,8 @@ export default function AppShell({
       meta.name = 'theme-color';
       document.head.appendChild(meta);
     }
-    meta.content = (backOffice && dark) ? '#0F1115' : '#FFFFFF';
+    const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+    meta.content = (backOffice && dark && bg) ? bg : '#FFFFFF';
   }, [pathname, backOffice, dark]);
 
   async function logout() {
