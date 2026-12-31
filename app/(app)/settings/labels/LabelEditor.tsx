@@ -1,7 +1,7 @@
 'use client';
 
-import { barcodeSvg } from '@/lib/services/barcode';
-import { computeLabelLayout, barcodeSvgSize, type LabelBlock } from '@/lib/services/label-layout';
+import { qrSvg } from '@/lib/services/barcode';
+import { computeLabelLayout } from '@/lib/services/label-layout';
 import { type LabelProduct } from '@/lib/services/label-print-core';
 import {
   type LabelSettings, type LabelLayout, type LabelElementKey,
@@ -19,8 +19,8 @@ import {
  * chaque élément à un point de l'étiquette empêche par construction de lui
  * donner une largeur, donc d'y faire tenir un nom sur deux lignes, et ne
  * survit pas à un changement de format. La composition est désormais fixe —
- * nom en haut, prix au centre, code-barres en bas — et seule la force
- * relative de chaque élément reste réglable.
+ * nom en haut, prix dominant au centre, QR en bas à droite sous un
+ * séparateur — et seule la force relative de chaque élément reste réglable.
  */
 
 const SAMPLE: LabelProduct = {
@@ -32,10 +32,10 @@ const SAMPLE: LabelProduct = {
 };
 
 const ELEMENTS: { key: LabelElementKey; label: string; hint: string; shown: (s: LabelSettings) => boolean }[] = [
-  { key: 'name', label: 'Nom', hint: 'En haut, sur 3 lignes au plus', shown: (s) => s.show_name },
+  { key: 'name', label: 'Nom', hint: 'En haut, sur 2 lignes au plus', shown: (s) => s.show_name },
   { key: 'sku', label: 'Référence', hint: 'Sous le nom', shown: (s) => s.show_sku },
-  { key: 'price', label: 'Prix', hint: 'Au centre', shown: (s) => s.show_price },
-  { key: 'barcode', label: 'Code-barres', hint: 'En bas', shown: (s) => s.show_barcode },
+  { key: 'price', label: 'Prix', hint: 'Élément dominant, au centre', shown: (s) => s.show_price },
+  { key: 'barcode', label: 'QR code', hint: 'En bas à droite', shown: (s) => s.show_barcode },
 ];
 
 /** Aperçu fidèle : une boîte au ratio du format, remplie par le moteur. */
@@ -65,14 +65,17 @@ export function LabelPreview({ settings, product = SAMPLE, widthPx = 340 }: {
           // et ne donnait pas la même allure que l'étiquette sortie.
           fontFamily: 'LabelPrint, Arial, Helvetica, sans-serif',
         };
+        if (b.kind === 'separator') {
+          return <div key={i} style={{ ...base, height: mm(0.3), background: '#000' }} />;
+        }
         if (b.kind === 'barcode') {
-          const bcSvg = product.barcode ? barcodeSvg(product.barcode, barcodeSvgSize(b as LabelBlock)) : null;
+          const bcSvg = product.barcode ? qrSvg(product.barcode) : null;
           return (
             <div
               key={i}
-              style={{ ...base, height: mm(b.hMm + b.fontMm * 1.25), display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              style={{ ...base, height: mm(b.hMm), display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              {bcSvg ? (
+              {bcSvg && (
                 <span
                   style={{ width: '100%', height: '100%', display: 'block' }}
                   // eslint-disable-next-line react/no-danger
@@ -80,10 +83,6 @@ export function LabelPreview({ settings, product = SAMPLE, widthPx = 340 }: {
                     __html: bcSvg.replace('<svg', '<svg preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block"'),
                   }}
                 />
-              ) : (
-                <span style={{ fontSize: mm(b.fontMm * 1.6), fontFamily: 'monospace', color: '#999' }}>
-                  — pas de code-barres —
-                </span>
               )}
             </div>
           );
@@ -132,8 +131,8 @@ export default function LabelEditor({ settings, onChange, canEdit }: {
 
         <div className="flex-1 min-w-[240px] space-y-3">
           <p className="text-sm text-ink-soft">
-            La composition est fixe — nom en haut, prix au centre, code-barres en bas —
-            et s&apos;adapte au format : le même dessin, à la taille de l&apos;étiquette.
+            La composition est fixe — nom en haut, prix dominant au centre, QR en bas
+            à droite — et s&apos;adapte au format : le même dessin, à la taille de l&apos;étiquette.
             Ajuste ci-dessous la force de chaque élément.
           </p>
           {ELEMENTS.filter((e) => e.shown(settings)).map((e) => {

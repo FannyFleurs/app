@@ -58,10 +58,10 @@ const MIN_FONT_MM = 1.9;
 const LINE_HEIGHT = 1.12;
 
 /** Nombre maximal de lignes pour le nom de l'article. */
-const NAME_MAX_LINES = 3;
+const NAME_MAX_LINES = 2;
 
 export type LabelBlockKind =
-  | 'name' | 'sku' | 'price-old' | 'price' | 'barcode' | 'barcode-text';
+  | 'name' | 'sku' | 'price-old' | 'price' | 'barcode' | 'barcode-text' | 'separator';
 
 export interface LabelBlock {
   kind: LabelBlockKind;
@@ -176,8 +176,19 @@ function fitText(
 
 /* ------------------------------------------------------------ composition */
 
-/** Poids de chaque bande dans la hauteur disponible. */
-const WEIGHTS = { name: 1.00, sku: 0.30, price: 1.30, barcode: 1.20 };
+/**
+ * Part de la hauteur UTILE réservée à chaque zone — désignation / prix / bas
+ * (séparateur + QR) — demande explicite, visuel de référence à l'appui.
+ * Une zone absente (élément masqué) rend sa part aux autres plutôt que de
+ * laisser un blanc : la somme reste normalisée à 1.
+ */
+const ZONE_SHARE = { top: 0.20, price: 0.49, bottom: 0.31 };
+
+/** Largeur occupée par le prix : quasiment toute la largeur disponible. */
+const PRICE_WIDTH_RATIO = 0.88;
+
+/** QR : hauteur ≈ 25 % de la hauteur TOTALE de l'étiquette (pas de la zone). */
+const QR_HEIGHT_RATIO = 0.25;
 
 /**
  * @param shiftMm Compensation du calage de l'imprimante, en mm (négatif =
@@ -208,159 +219,140 @@ export function computeLabelLayout(p: LabelProduct, s: LabelSettings, shiftMm = 
   const hasSku = !!(s.show_sku && p.sku);
   const hasPrice = !!s.show_price;
   const disc = hasPrice && s.show_discount ? discountedPrice(p) : null;
-  const hasBarcode = !!(s.show_barcode && p.barcode);
+  const hasCode = !!(s.show_barcode && p.barcode);
 
-  // Répartition de la hauteur, bloc après bloc et de haut en bas : à chaque
-  // étape, la hauteur RESTANTE est partagée entre les blocs qui restent, au
-  // prorata de leur poids. Un bloc qui consomme moins que sa part — un nom
-  // court qui tient sur une ligne — rend le reste aux suivants au lieu de
-  // laisser un blanc au milieu de l'étiquette. Un bloc masqué rend toute sa
-  // part de la même façon.
-  const present: Array<keyof typeof WEIGHTS> = [];
-  if (hasName) present.push('name');
-  if (hasSku) present.push('sku');
-  if (hasPrice) present.push('price');
-  if (hasBarcode) present.push('barcode');
-
-  let restH = usableH;
-  let restWeight = present.reduce((t, k) => t + WEIGHTS[k], 0) || 1;
-  /** Part du bloc courant, puis retrait de son poids du pot commun. */
-  const takeBand = (k: keyof typeof WEIGHTS) => {
-    const share = (WEIGHTS[k] / restWeight) * restH;
-    restWeight -= WEIGHTS[k];
-    return share;
-  };
-  /** Ce que le bloc a réellement consommé — le reste profite aux suivants. */
-  const consume = (used: number) => { restH = Math.max(0, restH - used); };
-
+  const xLeft = baseMargin;
   // Facteur d'emphase par élément, réglable dans le paramétrage. Borné : il
   // module la hiérarchie, il ne doit pas pouvoir faire déborder un bloc.
-  const xLeft = baseMargin;
   const emph = (k: 'name' | 'price' | 'barcode' | 'sku') =>
     Math.min(1.8, Math.max(0.5, s.layout?.[k]?.size ?? 1));
 
+  // Zones FIXES (désignation 20 % / prix 49 % / bas 31 %) : une zone sans
+  // contenu rend sa part aux autres, au prorata, plutôt que de laisser un
+  // blanc au milieu de l'étiquette.
+  const hasTop = hasName || hasSku;
+  let topShare = hasTop ? ZONE_SHARE.top : 0;
+  let priceShare = hasPrice ? ZONE_SHARE.price : 0;
+  // Le bas garde toujours sa part : même sans QR, le séparateur sous le prix
+  // ferme la composition (demande explicite, visuel de référence à l'appui).
+  let bottomShare = ZONE_SHARE.bottom;
+  const totalShare = topShare + priceShare + bottomShare;
+  if (totalShare > 0) {
+    const norm = 1 / totalShare;
+    topShare *= norm; priceShare *= norm; bottomShare *= norm;
+  }
+  const topZoneH0 = usableH * topShare;
+
   const blocks: LabelBlock[] = [];
   let y = margin;
+  let topUsed = 0;
 
-  /* --- Nom, en haut : c'est ce qu'on lit en premier sur un rayon. --- */
-  if (hasName) {
-    const h = takeBand('name');
-    const fit = fitText(p.name, usableW, h, true, NAME_MAX_LINES, Math.min(h, usableH * 0.30) * emph('name'));
-    const used = fit.lines.length * fit.fontMm * LINE_HEIGHT;
-    blocks.push({
-      kind: 'name', lines: fit.lines,
-      xMm: xLeft, yMm: y, wMm: usableW, hMm: used,
-      fontMm: fit.fontMm, bold: true,
-    });
-    // Une respiration sous le nom, proportionnelle à sa taille : sans elle il
-    // colle au bloc suivant dès que le reste de l'étiquette est généreux.
-    const spaced = Math.min(h, used + fit.fontMm * 0.35);
-    y += spaced;
-    consume(spaced);
-  }
-
-  if (hasSku) {
-    const h = takeBand('sku');
-    const fit = fitText(p.sku!, usableW, h, false, 1, Math.min(h, usableH * 0.11) * emph('sku'));
-    const lineH = fit.fontMm * LINE_HEIGHT;
-    // Jamais moins que la ligne elle-même : sur une petite étiquette la bande
-    // peut être plus courte que le texte au plancher de lisibilité, et le bloc
-    // suivant démarrerait dans la référence.
-    const used = Math.max(lineH, Math.min(h, lineH * 1.2));
-    blocks.push({
-      kind: 'sku', lines: fit.lines,
-      xMm: xLeft, yMm: y, wMm: usableW, hMm: fit.fontMm * LINE_HEIGHT,
-      fontMm: fit.fontMm, bold: false,
-    });
-    y += used;
-    consume(used);
-  }
-
-  /* --- Bande basse : code-barres à GAUCHE, prix à DROITE (sur une même
-     ligne). Le nom reste en haut pleine largeur. Si un seul des deux est
-     présent, il occupe toute la largeur (centré), comme avant. --- */
-  if (hasPrice || hasBarcode) {
-    const bandY = y;
-    const bandH = restH;                         // tout le reste de la hauteur
-    const twoCols = hasPrice && hasBarcode;
-    const gap = twoCols ? Math.min(2, usableW * 0.05) : 0;
-    // Le symbole (que la douchette cherche) garde la plus grande part.
-    const priceColW = twoCols ? usableW * 0.36 : usableW;
-    const barcodeColW = twoCols ? usableW - priceColW - gap : usableW;
-    const barcodeColX = xLeft;
-    const priceColX = twoCols ? xLeft + barcodeColW + gap : xLeft;
-
-    /* Code-barres (colonne gauche), aligné en BAS de la bande utile. */
-    if (hasBarcode) {
-      // Les chiffres sous les barres appartiennent au symbole : on leur réserve
-      // leur place ici plutôt que de laisser le générateur rogner les barres.
-      const digitsMm = Math.min(2.4, Math.max(1.5, bandH * 0.22));
-      const fullBarsH = Math.max(3, bandH - digitsMm * 1.25 - 0.3);
-      // Hauteur des barres réduite de 25 % (largeur inchangée) : le symbole est
-      // plus bas, et une marge apparaît entre le nom et le code-barres.
-      const barsH = Math.max(2, fullBarsH * 0.75);
-      const barsW = Math.min(barcodeColW, barcodeColW * emph('barcode'));
-      const used = barsH + digitsMm * 1.25;
+  /* --- Zone haute : désignation, puis référence sous elle.
+     La référence reçoit un petit budget propre, jamais écrasé par le nom —
+     sur une zone haute resserrée à 20 %, lui laisser une part PROPORTIONNELLE
+     du nom ne lui laissait souvent pas la place d'exister (la police plancher
+     dépassait alors la part restante, chevauchant la zone prix). --- */
+  if (hasTop) {
+    let zoneY = y;
+    const skuH = hasSku
+      ? Math.max(MIN_FONT_MM * LINE_HEIGHT * 1.15, Math.min(usableH * 0.1, topZoneH0 * 0.45))
+      : 0;
+    const nameH = Math.max(0, topZoneH0 - skuH);
+    if (hasName) {
+      const fit = fitText(p.name, usableW, nameH, true, NAME_MAX_LINES, Math.min(nameH, usableH * 0.5) * emph('name'));
+      const used = fit.lines.length * fit.fontMm * LINE_HEIGHT;
       blocks.push({
-        kind: 'barcode', lines: [],
-        xMm: barcodeColX + (barcodeColW - barsW) / 2,
-        // Bas de la bande utile : les chiffres restent au-dessus de la marge de
-        // fuite (là où l'entraînement du média rogne), pas contre le bord.
-        yMm: bandY + bandH - used,
-        wMm: barsW, hMm: barsH, fontMm: digitsMm, bold: false,
-      });
-    }
-
-    /* Prix (colonne droite), centré verticalement dans la bande. La largeur de
-       colonne borne la taille : fitText réduit la police pour tenir. */
-    if (hasPrice) {
-      const text = formatEUR(disc ?? p.sale_price_ttc);
-      const mainCap = Math.min(bandH * 0.6, usableH * 0.42) * emph('price');
-      const fit = fitText(text, priceColW, bandH, true, 1, mainCap);
-      const mainUsed = fit.fontMm * LINE_HEIGHT;
-      let oldFit: ReturnType<typeof fitText> | null = null;
-      let oldUsed = 0;
-      if (disc != null) {
-        oldFit = fitText(
-          formatEUR(p.sale_price_ttc), priceColW, bandH * 0.3, false, 1,
-          Math.min(bandH * 0.22, usableH * 0.11),
-        );
-        oldUsed = oldFit.fontMm * LINE_HEIGHT;
-      }
-      const groupTop = bandY + Math.max(0, (bandH - (mainUsed + oldUsed)) / 2);
-      if (oldFit) {
-        blocks.push({
-          kind: 'price-old', lines: oldFit.lines,
-          xMm: priceColX, yMm: groupTop, wMm: priceColW, hMm: oldUsed,
-          fontMm: oldFit.fontMm, bold: false, strike: true,
-        });
-      }
-      blocks.push({
-        kind: 'price', lines: fit.lines,
-        xMm: priceColX, yMm: groupTop + oldUsed, wMm: priceColW, hMm: mainUsed,
+        kind: 'name', lines: fit.lines,
+        xMm: xLeft, yMm: zoneY, wMm: usableW, hMm: used,
         fontMm: fit.fontMm, bold: true,
       });
+      zoneY += used + (hasSku ? fit.fontMm * 0.3 : 0);
     }
-    y += bandH;
+    if (hasSku) {
+      const fit = fitText(p.sku!, usableW, skuH, false, 1, Math.min(skuH, usableH * 0.11) * emph('sku'));
+      blocks.push({
+        kind: 'sku', lines: fit.lines,
+        xMm: xLeft, yMm: zoneY, wMm: usableW, hMm: fit.fontMm * LINE_HEIGHT,
+        fontMm: fit.fontMm, bold: false,
+      });
+      zoneY += fit.fontMm * LINE_HEIGHT;
+    }
+    topUsed = zoneY - y;
+  }
+  // La zone haute ne grossit qu'en cas de dépassement (police plancher sur un
+  // tout petit format) — jamais moins que prévu, jamais de chevauchement.
+  const topZoneH = Math.max(topZoneH0, topUsed);
+  y += topZoneH;
+  // Le prix récupère ce que la zone haute a RÉELLEMENT laissé.
+  const priceZoneH = Math.max(0, usableH * priceShare - (topZoneH - topZoneH0));
+
+  /* --- Zone prix : L'ÉLÉMENT DOMINANT — centré, quasiment toute la largeur,
+     ajusté d'abord pour la largeur disponible (donc automatiquement plus
+     petit pour un prix à 4 chiffres qu'à 1), plafonné par la hauteur de zone
+     pour ne jamais déborder. --- */
+  if (hasPrice) {
+    const priceMaxW = usableW * PRICE_WIDTH_RATIO;
+    const text = formatEUR(disc ?? p.sale_price_ttc);
+
+    let oldFit: ReturnType<typeof fitText> | null = null;
+    let oldUsed = 0;
+    if (disc != null) {
+      oldFit = fitText(
+        formatEUR(p.sale_price_ttc), priceMaxW, priceZoneH * 0.3, false, 1,
+        Math.min(priceZoneH * 0.24, usableH * 0.12),
+      );
+      oldUsed = oldFit.fontMm * LINE_HEIGHT;
+    }
+
+    const mainMaxH = Math.max(MIN_FONT_MM * LINE_HEIGHT, priceZoneH - oldUsed);
+    const textEm = estimateWidthMm(text, 1, true);
+    const widthFont = textEm > 0 ? priceMaxW / textEm : mainMaxH / LINE_HEIGHT;
+    const heightFont = mainMaxH / LINE_HEIGHT;
+    const mainFont = Math.max(MIN_FONT_MM, Math.min(widthFont, heightFont) * emph('price'));
+    const mainUsed = mainFont * LINE_HEIGHT;
+
+    const groupTop = y + Math.max(0, (priceZoneH - (mainUsed + oldUsed)) / 2);
+    if (oldFit) {
+      blocks.push({
+        kind: 'price-old', lines: oldFit.lines,
+        xMm: xLeft, yMm: groupTop, wMm: usableW, hMm: oldUsed,
+        fontMm: oldFit.fontMm, bold: false, strike: true,
+      });
+    }
+    blocks.push({
+      kind: 'price', lines: [text],
+      xMm: xLeft, yMm: groupTop + oldUsed, wMm: usableW, hMm: mainUsed,
+      fontMm: mainFont, bold: true,
+    });
+  }
+  y += priceZoneH;
+
+  /* --- Séparateur sous le prix : 94 % de la largeur, marges latérales
+     égales — ferme la composition même quand le QR est masqué. --- */
+  if (hasPrice) {
+    // 94 % de la largeur TOTALE de l'étiquette (pas seulement la zone utile) :
+    // demande explicite, le trait déborde donc légèrement vers les côtés par
+    // rapport au texte, qui lui reste dans les marges.
+    const sepW = W * 0.94;
+    blocks.push({
+      kind: 'separator', lines: [],
+      xMm: (W - sepW) / 2, yMm: y, wMm: sepW, hMm: 0,
+      fontMm: 0, bold: false,
+    });
+  }
+
+  /* --- QR, bas-droite : carré, hauteur ≈ 25 % de la hauteur TOTALE, marge
+     blanche autour (il reste dans la zone basse, au-dessus de la marge de
+     fuite où l'entraînement du média peut rogner). --- */
+  if (hasCode) {
+    const bottomZoneH = usableH * bottomShare;
+    const qrSize = Math.max(4, Math.min(bottomZoneH - 0.6, usableW, H * QR_HEIGHT_RATIO * emph('barcode')));
+    blocks.push({
+      kind: 'barcode', lines: [],
+      xMm: xLeft + usableW - qrSize, yMm: H - marginBottom - qrSize,
+      wMm: qrSize, hMm: qrSize, fontMm: 0, bold: false,
+    });
   }
 
   return { widthMm: W, heightMm: H, marginMm: margin, marginBottomMm: marginBottom, blocks };
-}
-
-/**
- * Paramètres à passer à `ean13Svg` pour que le symbole ait exactement le
- * rapport largeur/hauteur de son bloc.
- *
- * Sans ça, le SVG conserve son propre rapport et se contente de « tenir »
- * dans la boîte : sur une étiquette large, les barres n'occupaient que le
- * milieu, alors que le rendu thermique remplissait toute la largeur. Les deux
- * sorties ne se ressemblaient plus.
- */
-export function barcodeSvgSize(b: LabelBlock): { module: number; height: number } {
-  const module = 2;
-  const svgW = 117 * module;      // 95 modules de données + 2 × 11 de marge
-  const textH = 14;               // hauteur réservée aux chiffres par ean13Svg
-  const totalMm = b.hMm + b.fontMm * 1.25;
-  const height = Math.max(8, Math.round(svgW * (totalMm / Math.max(1, b.wMm))) - textH);
-  return { module, height };
 }

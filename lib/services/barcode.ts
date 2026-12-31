@@ -1,6 +1,38 @@
+import QRCode from 'qrcode';
 import { isValidEan13 } from './ean';
 
 // Encodage EAN-13 → SVG (aucune dépendance). Utilisé pour les étiquettes.
+
+/**
+ * QR code en SVG — rendu SYNCHRONE.
+ *
+ * Le paquet `qrcode` n'expose en synchrone que le calcul de la matrice
+ * (`QRCode.create`, aucune E/S, donc rien à attendre) ; son rendu SVG
+ * (`QRCode.toString`) est async par cohérence d'API avec ses autres sorties
+ * (PNG, fichier…), pas par nécessité réelle. On dessine nous-mêmes la
+ * matrice en rects plutôt que de rendre asynchrones tous les appelants
+ * (aperçu de réglages, impression navigateur) pour une génération qui n'a
+ * jamais besoin de l'être.
+ *
+ * `data`/`size` lus exactement comme le fait le moteur SVG officiel du
+ * paquet (`lib/renderer/svg-tag.js` : `col = i % size`, `row = i / size`) —
+ * mêmes données, même ordre, donc le même symbole qu'un rendu `toString`.
+ */
+export function qrSvg(text: string | null | undefined): string | null {
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  const qr = QRCode.create(raw, { errorCorrectionLevel: 'M' });
+  const size = qr.modules.size;
+  const data = qr.modules.data;
+  let rects = '';
+  for (let i = 0; i < data.length; i++) {
+    if (!data[i]) continue;
+    const col = i % size;
+    const row = Math.floor(i / size);
+    rects += `<rect x="${col}" y="${row}" width="1" height="1"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" fill="#000" shape-rendering="crispEdges">${rects}</svg>`;
+}
 
 const L: Record<string, string> = {
   '0': '0001101', '1': '0011001', '2': '0010011', '3': '0111101', '4': '0100011',

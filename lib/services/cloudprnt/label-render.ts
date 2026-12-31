@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import { isValidEan13 } from '@/lib/services/ean';
 import { type LabelSettings } from '@/lib/settings/label';
 import { type LabelProduct } from '@/lib/services/label-print-core';
 import { computeLabelLayout, type LabelBlock } from '@/lib/services/label-layout';
@@ -84,12 +83,25 @@ export async function bitmapToPngBuffer(bmp: LabelBitmap): Promise<Buffer> {
 }
 
 /**
+ * Espace fine insécable (U+202F) — séparateur de milliers choisi par
+ * `Intl.NumberFormat('fr-FR')` (ex. « 1 249,90 € ») : absente de la police
+ * Arimo embarquée, elle sort en glyphe manquant (carré) sur le bitmap
+ * thermique, alors que le navigateur la rend très bien (repli système). On
+ * la remplace par une espace normale avant de dessiner — jamais dans le
+ * texte affiché ailleurs (aperçu HTML), seulement sur le chemin bitmap.
+ */
+export function sansEspaceFine(text: string): string {
+  return text.replace(/\u202F/g, ' ');
+}
+
+/**
  * Trace une ligne centrée dans la boîte, en resserrant la police si la mesure
  * réelle dépasse l'estimation du moteur de mise en page. On ne réélargit
  * jamais : la boîte fait foi, quitte à imprimer un poil plus petit.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function drawCenteredLine(ctx: any, text: string, boxXpx: number, boxWpx: number, baselineY: number, fontPx: number, bold: boolean): number {
+function drawCenteredLine(ctx: any, text0: string, boxXpx: number, boxWpx: number, baselineY: number, fontPx: number, bold: boolean): number {
+  const text = sansEspaceFine(text0);
   const family = bold ? 'LabelBold' : 'LabelReg';
   let px = fontPx;
   ctx.font = `${Math.round(px)}px ${family}`;
@@ -125,8 +137,14 @@ async function drawLabel(
   ctx.fillStyle = '#000000';
 
   for (const b of layout.blocks) {
+    if (b.kind === 'separator') {
+      const sepY = top + toPxY(b.yMm);
+      const h = Math.max(1, Math.round(toPxY(0.3)));
+      ctx.fillRect(Math.round(toPxX(b.xMm)), Math.round(sepY), Math.round(toPxX(b.wMm)), h);
+      continue;
+    }
     if (b.kind === 'barcode') {
-      await drawBarcode(ctx, b, p, toPxX, toPxY, top);
+      await drawQrCode(ctx, b, p, toPxX, toPxY, top);
       continue;
     }
     const fontPx = Math.max(6, Math.round(toPxY(b.fontMm)));
@@ -147,66 +165,29 @@ async function drawLabel(
   }
 }
 
-/** Code-barres EAN-13 rendu à la taille exacte de son bloc. */
-async function drawBarcode(
+/** QR code (carré) rendu à la taille exacte de son bloc. */
+async function drawQrCode(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ctx: any, b: LabelBlock, p: LabelProduct,
   toPxX: (mm: number) => number, toPxY: (mm: number) => number, offsetY: number,
 ) {
-  const boxX = toPxX(b.xMm);
-  const boxW = toPxX(b.wMm);
-  const boxY = offsetY + toPxY(b.yMm);
-  const barsH = toPxY(b.hMm);
-  const digitsPx = Math.max(6, Math.round(toPxY(b.fontMm)));
-
   const raw = String(p.barcode ?? '').trim();
   if (!raw) return;
 
-  // Choix du symbole : EAN-13 valide -> ean13 ; UPC-A (12 chiffres) -> ean13
-  // avec 0 en tête ; tout le reste (EAN-8, SKU, checksum divergent…) -> code128,
-  // universel et scannable, plutôt qu'un simple texte illisible au scanner.
-  let bcid = 'code128';
-  let text = raw;
-  // Un EAN-13 fait 113 modules ; le code128 est plus étroit à contenu égal, mais
-  // on garde ce dénominateur comme borne haute prudente pour la largeur de module.
-  let widthModules = 113;
-  if (isValidEan13(raw)) {
-    bcid = 'ean13';
-  } else if (/^\d{12}$/.test(raw) && isValidEan13(`0${raw}`)) {
-    bcid = 'ean13';
-    text = `0${raw}`;
-  }
+  const boxX = toPxX(b.xMm);
+  const boxW = toPxX(b.wMm);
+  const boxY = offsetY + toPxY(b.yMm);
+  const boxH = toPxY(b.hMm);
 
-  // Conversion d'unités, sans laquelle rien ne tombe juste : bwip travaille en
-  // base 72 dpi, `scale` étant le nombre de pixels par module, `height` la
-  // hauteur des barres en MILLIMÈTRES et `textsize` la taille des chiffres en
-  // POINTS. Une hauteur passée en pixels donnait des chiffres démesurés qui
-  // chevauchaient les barres.
-  const BWIP_PX_PER_MM = 72 / 25.4;
-  if (bcid === 'code128') {
-    // Largeur d'un code128 : 11 modules par symbole + 35 (start, checksum, stop,
-    // barre finale). On dimensionne le module pour tenir dans la boîte.
-    widthModules = 11 * (text.length + 3) + 2;
-  }
-  const modulePx = Math.max(1, Math.floor(boxW / widthModules));
-  const bcPng: Buffer = await bwip.toBuffer({
-    bcid, text,
-    scale: modulePx,
-    height: Math.max(2, barsH / (modulePx * BWIP_PX_PER_MM)),
-    includetext: true,
-    textsize: Math.max(4, Math.round(digitsPx / modulePx)),
-    backgroundcolor: 'FFFFFF',
-  });
-  const bcImg = await PImageMod.decodePNGFromStream(Readable.from(bcPng));
+  const modulePx = Math.max(1, Math.floor(Math.min(boxW, boxH) / 29)); // ~25 modules + marge
+  const png: Buffer = await bwip.toBuffer({ bcid: 'qrcode', text: raw, scale: modulePx });
+  const img = await PImageMod.decodePNGFromStream(Readable.from(png));
 
   // Ajustement final à la boîte : jamais plus large, jamais plus haut.
-  const maxH = barsH + toPxY(b.fontMm * 1.25);
-  let w = bcImg.width;
-  let h = bcImg.height;
-  const r = Math.min(boxW / w, maxH / h, 1);
-  w = Math.round(w * r);
-  h = Math.round(h * r);
-  ctx.drawImage(bcImg, Math.round(boxX + (boxW - w) / 2), Math.round(boxY), w, h);
+  const r = Math.min(boxW / img.width, boxH / img.height, 1);
+  const w = Math.round(img.width * r);
+  const h = Math.round(img.height * r);
+  ctx.drawImage(img, Math.round(boxX + (boxW - w) / 2), Math.round(boxY + (boxH - h) / 2), w, h);
 }
 
 /** Largeur du raster : multiple de 8 points, contrainte du format Star. */

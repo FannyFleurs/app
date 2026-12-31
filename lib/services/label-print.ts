@@ -1,6 +1,6 @@
-import { barcodeSvg } from './barcode';
+import { qrSvg } from './barcode';
 import { type LabelSettings, LABEL_DEFAULTS } from '@/lib/settings/label';
-import { computeLabelLayout, barcodeSvgSize } from './label-layout';
+import { computeLabelLayout } from './label-layout';
 import { type LabelProduct, discountedPrice } from './label-print-core';
 
 export { discountedPrice };
@@ -26,13 +26,16 @@ export function oneLabelHtml(p: LabelProduct, s: LabelSettings): string {
 
   for (const b of layout.blocks) {
     const box = `left:${b.xMm}mm;top:${b.yMm}mm;width:${b.wMm}mm;`;
+    if (b.kind === 'separator') {
+      parts.push(`<div class="b" style="${box}height:0.3mm;background:#000"></div>`);
+      continue;
+    }
     if (b.kind === 'barcode') {
-      const svg = p.barcode ? barcodeSvg(p.barcode, barcodeSvgSize(b)) : null;
+      const svg = p.barcode ? qrSvg(p.barcode) : null;
       const inner = svg
         ? svg.replace('<svg', '<svg preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block"')
-        : `<span style="font-family:monospace;font-size:${b.fontMm * 1.6}mm">${escapeHtml(p.barcode ?? '—')}</span>`;
-      const totalH = b.hMm + b.fontMm * 1.25;
-      parts.push(`<div class="b" style="${box}height:${totalH}mm;display:flex;align-items:center;justify-content:center">${inner}</div>`);
+        : '';
+      parts.push(`<div class="b" style="${box}height:${b.hMm}mm;display:flex;align-items:center;justify-content:center">${inner}</div>`);
       continue;
     }
     const style = [
