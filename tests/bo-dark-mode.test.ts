@@ -127,4 +127,18 @@ describe('Mode sombre — jamais exposé à la caisse', () => {
     const reglages = readFileSync('app/(app)/pos-settings/POSSettingsForm.tsx', 'utf8');
     expect(reglages).not.toMatch(/[Mm]ode sombre/);
   });
+
+  // Retour terrain : le rail/menu (LeftRail, BoMobileHeader,
+  // BoMobileBottomNav) garde volontairement les tons RÉELS de la
+  // marque/du thème (--brand-primary-deep, jamais neutralisé par
+  // data-bo="1" — voir :root) : sans redéfinition pour le mode sombre, il
+  // restait de la même couleur vive alors que tout le reste du BO
+  // s'assombrissait.
+  it('--brand-primary-deep est assombri en mode sombre (le rail suit, pas de couleur vive figée)', () => {
+    const idx = css.indexOf('body[data-bo="1"][data-bo-dark="1"] {');
+    expect(idx).toBeGreaterThan(-1);
+    const fin = css.indexOf('\n}', idx);
+    const bloc = css.slice(idx, fin);
+    expect(bloc).toMatch(/--brand-primary-deep:\s*color-mix\(in srgb, var\(--brand-primary\)/);
+  });
 });

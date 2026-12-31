@@ -159,6 +159,18 @@ body[data-bo="1"][data-bo-dark="1"] {
   --primary-soft: color-mix(in srgb, var(--primary) 18%, #1A1D22);
   --primary-deep: color-mix(in srgb, var(--primary) 58%, white);
 
+  /* Le rail/menu (LeftRail, BoMobileHeader, BoMobileBottomNav) garde les
+     tons RÉELS de la marque/du thème choisi (--brand-primary-deep comme
+     fond plein, jamais neutralisé par data-bo="1" — voir le commentaire de
+     :root) : sans cette redéfinition, il restait de la même couleur vive
+     en mode sombre, alors que tout le reste du BO s'assombrit. On le
+     fonce donc à son tour, en conservant une pointe de la teinte choisie
+     (contrairement à --primary-deep ci-dessus, mélangé au BLANC : ici
+     c'est un FOND plein, pas un texte/accent sur fond sombre, donc le sens
+     inverse). --brand-primary-soft reste inchangé : l'accentuation claire
+     sur fond sombre est déjà le langage visuel des thèmes charcoal/navy. */
+  --brand-primary-deep: color-mix(in srgb, var(--brand-primary) 35%, #0A0C0F);
+
   /* Encre de <body> elle-même — indispensable : `.text-ink` est un
      sélecteur de DESCENDANT, il ne s'applique pas à <body>, qui porte
      pourtant la classe ; sans cette ligne, tout élément se contentant
