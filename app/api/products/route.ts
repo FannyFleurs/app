@@ -182,6 +182,12 @@ export async function GET(req: Request) {
   const q = url.searchParams.get('q')?.trim();
   const onlyActive = url.searchParams.get('active') !== 'false';
   const inPos = url.searchParams.get('pos') === '1';
+  // Fiche produit (back-office) : la remise RÉELLEMENT configurée est
+  // nécessaire même programmée pour plus tard ou déjà expirée — sans quoi
+  // modifier ou simplement consulter une remise à venir devient impossible.
+  // Opt-in explicite : tous les autres appelants (caisse, étiquettes, PDA…)
+  // gardent le filtrage par date inchangé, lui seul fait réellement foi.
+  const rawDiscount = url.searchParams.get('raw_discount') === '1';
   const storeId = url.searchParams.get('store_id') || undefined;
   // Contexte : back-office (sous-domaine bo.) vs application (caisse).
   // Hors BO, chaque poste ne doit voir QUE les articles de sa boutique —
@@ -273,8 +279,10 @@ export async function GET(req: Request) {
   // période : le reste du code (caisse, étiquettes) n'a rien à changer, il
   // ignore déjà discount_type/discount_value absents.
   let discountCols = `NULL AS discount_type, NULL AS discount_value`;
+  let hasDiscountDates = false;
   if (await hasDiscountColumns()) {
-    if (await hasProductColumn('discount_starts_at')) {
+    hasDiscountDates = await hasProductColumn('discount_starts_at');
+    if (hasDiscountDates && !rawDiscount) {
       params.push(todayParis());
       const dateIdx = params.length;
       discountCols = `
@@ -288,6 +296,9 @@ export async function GET(req: Request) {
       discountCols = `p.discount_type, p.discount_value`;
     }
   }
+  const discountDateCols = hasDiscountDates
+    ? `p.discount_starts_at::text, p.discount_ends_at::text`
+    : `NULL AS discount_starts_at, NULL AS discount_ends_at`;
   const extraBarcodesCol = (await hasProductColumn('extra_barcodes'))
     ? `p.extra_barcodes`
     : `'{}'::text[] AS extra_barcodes`;
@@ -334,6 +345,7 @@ export async function GET(req: Request) {
             ${storeIdsCol},
             ${supplierCols},
             ${discountCols},
+            ${discountDateCols},
             ${catDiscountCols},
             p.tags, p.is_seasonal, p.is_customizable,
             t.rate AS tax_rate, t.id AS tax_rate_id, t.code AS tax_rate_code, t.label AS tax_rate_label,

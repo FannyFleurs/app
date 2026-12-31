@@ -184,9 +184,11 @@ export async function PATCH(req: Request) {
       );
       batchId = batch.rows[0]!.id;
       for (const item of discounted) {
+        // Instantané du taux : l'historique doit rester fidèle à ce qui a
+        // réellement été appliqué, même si le produit change ensuite.
         await client.query(
-          `INSERT INTO commercial_operation_batch_items (batch_id, product_id) VALUES ($1, $2)`,
-          [batchId, item.product_id],
+          `INSERT INTO commercial_operation_batch_items (batch_id, product_id, discount_pct) VALUES ($1, $2, $3)`,
+          [batchId, item.product_id, item.discount_pct],
         );
       }
     }

@@ -13,6 +13,8 @@ const patchSchema = z.object({
   supplier_id: z.string().uuid().nullable().optional(),
   discount_type: z.enum(['percent', 'amount']).nullable().optional(),
   discount_value: z.number().min(0).nullable().optional(),
+  discount_starts_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  discount_ends_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   sku: z.string().max(80).nullable().optional(),
   barcode: z.string().max(80).nullable().optional(),
   extra_barcodes: z.array(z.string().max(80)).max(50).optional(),
@@ -34,7 +36,10 @@ const patchSchema = z.object({
   is_active: z.boolean().optional(),
   tags: z.array(z.string()).optional(),
   store_ids: z.array(z.string().uuid()).optional(),
-});
+}).refine(
+  (d) => !d.discount_starts_at || !d.discount_ends_at || d.discount_starts_at <= d.discount_ends_at,
+  { message: 'DATE_RANGE_INVALID', path: ['discount_ends_at'] },
+);
 
 /**
  * Suppression d'un article.
@@ -148,6 +153,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     let hasStoreIdsCol = true;
     let hasSupplierCol = true;
     let hasDiscountCol = true;
+    let hasDiscountDatesCol = true;
     let hasTransportCol = true;
     let hasExtraBarcodesCol = true;
     if (patch.is_top_product != null || patch.no_discount != null
@@ -155,11 +161,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         || patch.supplier_id !== undefined
         || patch.transport_cost_ht !== undefined
         || patch.extra_barcodes !== undefined
-        || patch.discount_type !== undefined || patch.discount_value !== undefined) {
+        || patch.discount_type !== undefined || patch.discount_value !== undefined
+        || patch.discount_starts_at !== undefined || patch.discount_ends_at !== undefined) {
       const colCheck = await client.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
           WHERE table_name = 'products'
-            AND column_name IN ('is_top_product','no_discount','color','store_ids','supplier_id','discount_type','discount_value','transport_cost_ht','extra_barcodes')`,
+            AND column_name IN ('is_top_product','no_discount','color','store_ids','supplier_id','discount_type','discount_value','discount_starts_at','transport_cost_ht','extra_barcodes')`,
       );
       const set = new Set(colCheck.rows.map((r) => r.column_name));
       hasTopCol = set.has('is_top_product');
@@ -168,6 +175,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       hasStoreIdsCol = set.has('store_ids');
       hasSupplierCol = set.has('supplier_id');
       hasDiscountCol = set.has('discount_type');
+      hasDiscountDatesCol = set.has('discount_starts_at');
       hasTransportCol = set.has('transport_cost_ht');
       hasExtraBarcodesCol = set.has('extra_barcodes');
     }
@@ -184,6 +192,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       if (k === 'transport_cost_ht' && !hasTransportCol) continue;
       if (k === 'supplier_id' && !hasSupplierCol) continue;
       if ((k === 'discount_type' || k === 'discount_value') && !hasDiscountCol) continue;
+      if ((k === 'discount_starts_at' || k === 'discount_ends_at') && !hasDiscountDatesCol) continue;
       if (k === 'extra_barcodes') {
         if (!hasExtraBarcodesCol) continue;
         // Nettoyage : trim, retrait des vides, dédoublonnage, exclusion du code

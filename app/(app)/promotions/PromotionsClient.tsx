@@ -8,6 +8,7 @@ import {
   promoLabelHtml,
   type PromoLabelProduct, type PromoLabelSettings,
 } from '@/lib/services/promo-label-print';
+import PromotionsHistory from './PromotionsHistory';
 
 interface Store { id: string; name: string }
 interface Category { id: string; name: string }
@@ -51,6 +52,7 @@ function pct(n: number): string {
  * Maquette validée : https://claude.ai/artifact/NpYZPzfR7BgSvEWVi8jWKy
  */
 export default function PromotionsClient({ stores }: { stores: Store[] }) {
+  const [tab, setTab] = useState<'prepare' | 'history'>('prepare');
   const [storeId, setStoreId] = useState(stores[0]?.id ?? '');
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryId, setCategoryId] = useState<string>('all');
@@ -213,16 +215,37 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
         title="Opérations commerciales"
         subtitle="Soldes, déstockage, promotion ponctuelle… Sélectionnez par catégorie les articles en stock, réglez la remise ligne par ligne, puis enregistrez : l'impression des étiquettes (une par unité en stock) se reprend ensuite depuis la caisse de la boutique, page Étiquettes."
         actions={
-          <button
-            className="btn-primary disabled:opacity-50"
-            disabled={busy || selectedRows.length === 0}
-            onClick={() => void save()}
-          >
-            {busy ? 'Enregistrement…' : `Enregistrer (${selectedRows.length} article${selectedRows.length > 1 ? 's' : ''}, ${totalLabelsToPrint} étiquette${totalLabelsToPrint > 1 ? 's' : ''})`}
-          </button>
+          tab === 'prepare' ? (
+            <button
+              className="btn-primary disabled:opacity-50"
+              disabled={busy || selectedRows.length === 0}
+              onClick={() => void save()}
+            >
+              {busy ? 'Enregistrement…' : `Enregistrer (${selectedRows.length} article${selectedRows.length > 1 ? 's' : ''}, ${totalLabelsToPrint} étiquette${totalLabelsToPrint > 1 ? 's' : ''})`}
+            </button>
+          ) : undefined
         }
       />
 
+      <div className="flex gap-1 rounded-xl bg-muted p-1 w-fit">
+        <button
+          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'prepare' ? 'bg-white shadow-sm text-ink' : 'text-ink-soft'}`}
+          onClick={() => setTab('prepare')}
+        >
+          Préparer
+        </button>
+        <button
+          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === 'history' ? 'bg-white shadow-sm text-ink' : 'text-ink-soft'}`}
+          onClick={() => setTab('history')}
+        >
+          Historique
+        </button>
+      </div>
+
+      {tab === 'history' && <PromotionsHistory stores={stores} />}
+
+      {tab === 'prepare' && (
+      <>
       {toast && <div className="rounded-xl bg-success/10 px-3 py-2 text-sm text-success">{toast}</div>}
       {error && <div className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
 
@@ -364,6 +387,8 @@ export default function PromotionsClient({ stores }: { stores: Store[] }) {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

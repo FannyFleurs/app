@@ -19,6 +19,7 @@ interface Product {
   category_id: string | null; category_name: string | null;
   supplier_id: string | null; supplier_name: string | null;
   discount_type: 'percent' | 'amount' | null; discount_value: number | null;
+  discount_starts_at?: string | null; discount_ends_at?: string | null;
   visible_in_pos: boolean; is_active: boolean;
   is_seasonal: boolean; is_customizable: boolean;
   is_top_product?: boolean;
@@ -102,6 +103,10 @@ export default function ProductsList({
     // Application : on restreint à la boutique du poste (le serveur applique
     // alors le filtrage strict hors BO).
     if (!backOffice && posteStoreId) params.set('store_id', posteStoreId);
+    // Cette liste n'est jamais une surface de vente (CashRegister.tsx a son
+    // propre chargement) : la fiche produit doit voir la remise RÉELLEMENT
+    // configurée, même programmée ou expirée, pour pouvoir la consulter/modifier.
+    params.set('raw_discount', '1');
     const cacheKey = `${backOffice ? 'bo' : (posteStoreId || 'none')}:${showInactive ? 'all' : 'active'}`;
     // Peinture instantanée depuis le cache (stale-while-revalidate).
     const cached = readProductsCache(cacheKey);
