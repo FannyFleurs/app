@@ -1,10 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import { computeLabelLayout, estimateWidthMm } from '@/lib/services/label-layout';
 import { qrSvg } from '@/lib/services/barcode';
-import { sansEspaceFine } from '@/lib/services/cloudprnt/label-render';
+import { sansEspaceFine, renderSingleLabelBitmap } from '@/lib/services/cloudprnt/label-render';
 import { formatEUR } from '@/lib/services/money';
 import { LABEL_DEFAULTS, type LabelSettings } from '@/lib/settings/label';
 import { type LabelProduct } from '@/lib/services/label-print-core';
+
+/** Dernière ligne (0-indexée) contenant un pixel « sombre » dans la plage de colonnes [x0, x1[. */
+function derniereLigneEncree(data: Uint8Array, width: number, height: number, x0: number, x1: number): number {
+  let last = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * width + x) * 4;
+      if (data[i]! < 120 && data[i + 1]! < 120 && data[i + 2]! < 120) { last = y; break; }
+    }
+  }
+  return last;
+}
 
 /**
  * 2ᵉ refonte du gabarit CLASSIQUE (soldes/promo non concernés) : fond blanc,
@@ -105,6 +117,38 @@ describe('QR — lisibilité (carré, marge, position), réduit et aligné avec 
   it('rien n\'est ajouté autour du QR : seulement 3 éléments (nom, prix, QR)', () => {
     const r = computeLabelLayout(produit(), SETTINGS);
     expect(r.blocks.map((b) => b.kind).sort()).toEqual(['barcode', 'name', 'price'].sort());
+  });
+
+  // Retour terrain réel (photo d'une étiquette imprimée) : le prix et le QR
+  // ont la MÊME boîte englobante (bas aligné, testé ci-dessus), mais le
+  // rendu bitmap (cloudprnt/label-render.ts) plaçait l'ENCRE du prix au
+  // HAUT de sa boîte (convention « empilement », correcte pour la
+  // désignation) au lieu du BAS — ~0,4 em de vide invisible en aperçu HTML
+  // (CSS centre le texte autrement) mais flagrant à l'impression thermique
+  // réelle : le prix apparaissait nettement AU-DESSUS du QR, pas à son
+  // niveau. Seule la mesure des pixels réellement encrés le révèle — un
+  // test sur les boîtes (ci-dessus) ne suffit pas.
+  it("à l'impression réelle (bitmap), l'encre du prix descend au même niveau que celle du QR", async () => {
+    const s: LabelSettings = { ...SETTINGS };
+    const p = produit({ name: 'Mon premier potager', sale_price_ttc: 7.45 });
+    const layout = computeLabelLayout(p, s);
+    const qr = layout.blocks.find((b) => b.kind === 'barcode')!;
+    const bmp = await renderSingleLabelBitmap(p, s);
+    const DPMM = bmp.height / s.height_mm!;
+    const yZoneStart = Math.floor((qr.yMm - 1) * DPMM);
+    const xQrStart = Math.floor(bmp.width * (qr.xMm / s.width_mm!));
+    const priceInk = derniereLigneEncree(bmp.data, bmp.width, bmp.height, 0, xQrStart - 2);
+    const qrInk = derniereLigneEncree(bmp.data, bmp.width, bmp.height, xQrStart, bmp.width);
+    expect(priceInk).toBeGreaterThan(yZoneStart);
+    expect(qrInk).toBeGreaterThan(yZoneStart);
+    // positif = le prix s'arrête plus HAUT que le QR (le bug exact de la
+    // photo : avant correctif, cet écart dépassait 2 mm, prix au-dessus).
+    // négatif/nul = le prix descend au moins aussi bas que le QR (quelques
+    // mm négatifs tolérés : la virgule du prix descend naturellement un peu
+    // sous la ligne de base des chiffres, ce n'est pas un défaut).
+    const ecartMm = (qrInk - priceInk) / DPMM;
+    expect(ecartMm).toBeLessThan(1);
+    expect(ecartMm).toBeGreaterThan(-3);
   });
 });
 

@@ -152,10 +152,22 @@ async function drawLabel(
     const boxX = toPxX(b.xMm);
     const boxW = toPxX(b.wMm);
     const align = b.align ?? 'center';
+    // Le prix (et son ancien prix barré) sont ancrés par le BAS dans
+    // label-layout.ts, précisément pour que leur bas coïncide avec celui du
+    // QR code (même « priceBottom »). Mais une boîte de ligne mesure
+    // fontMm*1.12 (hauteur de ligne typographique, avec sa réserve de
+    // descendante), alors que des chiffres n'ont PAS de descendante : ancrer
+    // l'encre au HAUT de la boîte (comme pour le nom, qui s'empile vers le
+    // bas) laisse ~0,4 em d'espace vide sous les chiffres — le prix apparaît
+    // alors visiblement AU-DESSUS du QR à l'impression réelle, pas à son
+    // niveau. Pour ces deux blocs, on ancre donc l'encre au BAS de la boîte.
+    const ancreParLeBas = b.kind === 'price' || b.kind === 'price-old';
     b.lines.forEach((line, i) => {
-      // Ligne de base = haut de la ligne + hauteur de capitale : le texte
-      // s'appuie sur le haut de sa boîte, ce qui rend les bandes prévisibles.
-      const baseline = top + toPxY(b.yMm) + i * lineH + fontPx * CAP_RATIO;
+      const baseline = ancreParLeBas
+        ? top + toPxY(b.yMm + b.hMm) - (b.lines.length - 1 - i) * lineH
+        // Ligne de base = haut de la ligne + hauteur de capitale : le texte
+        // s'appuie sur le haut de sa boîte, ce qui rend les bandes prévisibles.
+        : top + toPxY(b.yMm) + i * lineH + fontPx * CAP_RATIO;
       const { w, x0 } = drawCenteredLine(ctx, line, boxX, boxW, baseline, fontPx, b.bold, align);
       if (b.strike) {
         const y = Math.round(baseline - fontPx * CAP_RATIO * 0.42);
