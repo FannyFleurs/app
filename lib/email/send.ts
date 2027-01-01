@@ -1,6 +1,7 @@
 import 'server-only';
 import { query } from '@/lib/db/client';
 import { EMAIL_KEY, emailKey, mergeEmailDefaults, type EmailSettings } from '@/lib/settings/email';
+import { decryptSecret } from '@/lib/security/secret-crypto';
 
 export interface EmailAttachment {
   /** Nom du fichier (ex "facture-F-2026-000002.pdf"). */
@@ -37,7 +38,17 @@ export async function loadEmailSettings(
         LIMIT 1`,
       [organizationId, [storeKey, EMAIL_KEY], storeKey],
     );
-    return mergeEmailDefaults(rows[0]?.value ?? null);
+    const settings = mergeEmailDefaults(rows[0]?.value ?? null);
+    // Clé API chiffrée au repos (voir lib/security/secret-crypto.ts) : un échec
+    // de déchiffrement (clé maître absente/incorrecte) ne doit jamais faire
+    // planter un envoi — traité comme "non configuré" plutôt qu'une clé fausse.
+    try {
+      return { ...settings, api_key: settings.api_key ? decryptSecret(settings.api_key) : '' };
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[email-settings] échec de déchiffrement', organizationId, storeId ?? '(org)', err);
+      return { ...settings, api_key: '' };
+    }
   } catch {
     return mergeEmailDefaults(null);
   }

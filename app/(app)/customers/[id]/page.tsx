@@ -9,6 +9,7 @@ import Badge from '@/components/Badge';
 import Tabs from '@/components/Tabs';
 import WalletActions from './WalletActions';
 import LoyaltyPanel from './LoyaltyPanel';
+import AnonymizeButton from './AnonymizeButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,7 +104,7 @@ export default async function CustomerDetailPage({ params }: { params: { id: str
           <>
             <button className="btn-soft" disabled title="Phase 2">Modifier</button>
             {(await userCan(user, 'customers.anonymize')) && (
-              <button className="btn-ghost text-danger" disabled title="Phase 2">Anonymiser (RGPD)</button>
+              <AnonymizeButton customerId={params.id} displayName={display} />
             )}
           </>
         )}

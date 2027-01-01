@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs';
 import { query } from '@/lib/db/client';
 import { requirePermission } from '@/lib/auth/guards';
 import { CUSTOMER_IMPORT_COLUMNS } from '@/lib/customers/import-columns';
+import { audit } from '@/lib/audit/log';
+import { getClientIp } from '@/lib/services/online-gift-card-orders';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -31,7 +33,7 @@ interface Row {
  * /api/customers/import, option « Mode correction » : réimporter ce fichier
  * SANS le cocher cumulerait points/solde au lieu de les corriger.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const g = await requirePermission('customers.read');
   if ('response' in g) return g.response;
 
@@ -102,6 +104,18 @@ export async function GET() {
   });
 
   const buf = await wb.xlsx.writeBuffer();
+
+  await audit({
+    organizationId: g.user.organizationId,
+    userId: g.user.id,
+    action: 'customers.export',
+    entityType: 'customer',
+    ip: getClientIp(req),
+    userAgent: req.headers.get('user-agent'),
+    payload: { count: rows.length },
+    severity: 'security',
+  });
+
   return new NextResponse(buf, {
     status: 200,
     headers: {

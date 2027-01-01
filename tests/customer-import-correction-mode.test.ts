@@ -157,7 +157,7 @@ describe('Import clients — rapprochement par code fidélité et mode correctio
   });
 
   it('export : fichier au format du modèle, réimportable (round-trip)', async () => {
-    const res = await exportGet();
+    const res = await exportGet(new Request('https://x.test/api/customers/export'));
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toContain('spreadsheetml');
     const buf = Buffer.from(await res.arrayBuffer());

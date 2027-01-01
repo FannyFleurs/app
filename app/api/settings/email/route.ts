@@ -7,6 +7,7 @@ import { sendOrgEmail } from '@/lib/email/send';
 import {
   EMAIL_KEY, emailKey, mergeEmailDefaults, maskApiKey, type EmailSettings,
 } from '@/lib/settings/email';
+import { encryptSecret, decryptSecret } from '@/lib/security/secret-crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,11 +15,16 @@ export const dynamic = 'force-dynamic';
  * Charge la config email d'une boutique (repli sur la config organisation
  * quand la boutique n'a pas encore la sienne). Renvoie aussi si la config
  * affichée est propre à la boutique ou héritée.
+ *
+ * La clé API est chiffrée au repos (voir lib/security/secret-crypto.ts) :
+ * déchiffrée ici à la lecture. Un échec de déchiffrement (clé maître
+ * absente/incorrecte) ne fait jamais planter l'écran — traité comme "non
+ * configuré", jamais une clé fausse utilisée pour un envoi ou réaffichée.
  */
 async function load(
   orgId: string,
   storeId?: string | null,
-): Promise<{ settings: EmailSettings; ownStore: boolean }> {
+): Promise<{ settings: EmailSettings; ownStore: boolean; decryptionFailed: boolean; rawApiKey: string }> {
   const storeKey = emailKey(storeId);
   const { rows } = await query<{ value: Partial<EmailSettings>; key: string }>(
     `SELECT value, key FROM settings
@@ -27,9 +33,28 @@ async function load(
       LIMIT 1`,
     [orgId, [storeKey, EMAIL_KEY], storeKey],
   );
+  const settings = mergeEmailDefaults(rows[0]?.value ?? null);
+  let decryptionFailed = false;
+  let apiKey = '';
+  if (settings.api_key) {
+    try {
+      apiKey = decryptSecret(settings.api_key);
+    } catch (err) {
+      decryptionFailed = true;
+      // eslint-disable-next-line no-console
+      console.error('[email-settings] échec de déchiffrement', orgId, storeId ?? '(org)', err);
+    }
+  }
   return {
-    settings: mergeEmailDefaults(rows[0]?.value ?? null),
+    settings: { ...settings, api_key: apiKey },
     ownStore: !!storeId && rows[0]?.key === storeKey,
+    decryptionFailed,
+    // Valeur EXACTE telle que stockée (chiffrée, ou en clair si héritée
+    // d'avant ce mécanisme) — jamais ré-interprétée. Sert uniquement à ne pas
+    // ÉCRASER une clé illisible par une chaîne vide quand on enregistre un
+    // champ sans rapport (voir PATCH) : un échec de déchiffrement ne doit
+    // jamais se traduire par une perte silencieuse de la clé stockée.
+    rawApiKey: settings.api_key,
   };
 }
 
@@ -37,7 +62,7 @@ export async function GET(req: Request) {
   const g = await requirePermission('settings.read');
   if ('response' in g) return g.response;
   const storeId = new URL(req.url).searchParams.get('store_id') || null;
-  const { settings: s, ownStore } = await load(g.user.organizationId, storeId);
+  const { settings: s, ownStore, decryptionFailed } = await load(g.user.organizationId, storeId);
   return NextResponse.json({
     inherited: !!storeId && !ownStore,   // config affichée = héritée de l'organisation
     settings: {
@@ -49,7 +74,11 @@ export async function GET(req: Request) {
       auto_send_receipt: s.auto_send_receipt,
       api_key: '',                        // jamais renvoyée en clair
       api_key_masked: s.api_key ? maskApiKey(s.api_key) : '',
-      api_key_set: !!s.api_key,
+      // Une clé EST enregistrée même si elle n'a pas pu être déchiffrée
+      // (clé maître manquante/changée) : jamais affiché comme "non configuré"
+      // dans ce cas, qui inviterait à en resaisir une sans le savoir.
+      api_key_set: !!s.api_key || decryptionFailed,
+      api_key_decryption_failed: decryptionFailed,
     },
   });
 }
@@ -74,7 +103,7 @@ export async function PATCH(req: Request) {
   const d = parsed.data;
   const storeId = d.store_id ?? null;
 
-  const { settings: existing } = await load(g.user.organizationId, storeId);
+  const { settings: existing, rawApiKey } = await load(g.user.organizationId, storeId);
 
   // Test d'envoi (avant sauvegarde éventuelle) : utilise la config existante.
   // `allowDisabled` : on peut tester la clé/expéditeur avant d'activer l'envoi.
@@ -116,12 +145,26 @@ export async function PATCH(req: Request) {
     provider: 'brevo',
   };
 
+  // Chiffrée avant stockage (voir lib/security/secret-crypto.ts) — y compris
+  // quand la clé est INCHANGÉE (`next.api_key` vient alors de `existing`,
+  // déjà déchiffrée par `load()` : l'écrire telle quelle réécrirait la clé en
+  // clair à chaque sauvegarde d'un champ sans rapport, ex. le nom d'expéditeur).
+  //
+  // Si la clé stockée n'a PAS pu être déchiffrée (clé maître absente/changée)
+  // et qu'aucune nouvelle clé n'est fournie, `existing.api_key` est vide —
+  // la réencoder écraserait silencieusement la clé illisible par rien du
+  // tout. On garde alors la valeur BRUTE telle que stockée, inchangée.
+  const toStore: EmailSettings = {
+    ...next,
+    api_key: next.api_key ? encryptSecret(next.api_key) : rawApiKey,
+  };
+
   await query(
     `INSERT INTO settings (organization_id, key, value, updated_at)
      VALUES ($1, $2, $3, now())
      ON CONFLICT (organization_id, key)
      DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [g.user.organizationId, emailKey(storeId), JSON.stringify(next)],
+    [g.user.organizationId, emailKey(storeId), JSON.stringify(toStore)],
   );
   return NextResponse.json({ ok: true });
 }

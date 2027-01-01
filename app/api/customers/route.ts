@@ -4,18 +4,20 @@ import { requirePermission } from '@/lib/auth/guards';
 import { parseJson, jsonError } from '@/lib/validation/api';
 import { customerInputSchema } from '@/lib/validation/customer';
 import { audit } from '@/lib/audit/log';
+import { getClientIp } from '@/lib/services/online-gift-card-orders';
+import { MAX_CUSTOMERS_LIMIT, BULK_ACCESS_THRESHOLD } from '@/lib/customers/limits';
 
 export async function GET(req: Request) {
   const g = await requirePermission('customers.read');
   if ('response' in g) return g.response;
   const url = new URL(req.url);
   const q = url.searchParams.get('q')?.trim().toLowerCase();
-  // Plafond de sûreté large (pas une limite fonctionnelle) : la liste
-  // clients du back-office demande explicitement tout, sans pagination —
-  // voir CustomersList.tsx. Les pickers caisse n'envoient pas `limit` et
+  // Plafond de sûreté : la liste clients du back-office demande explicitement
+  // tout, sans pagination, pour permettre le filtrage instantané côté client
+  // (voir CustomersList.tsx). Les pickers caisse n'envoient pas `limit` et
   // restent sur le défaut (50), pensé pour l'auto-complétion.
   const requestedLimit = Number(url.searchParams.get('limit') ?? 50);
-  const limit = Math.min(Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 50, 100000);
+  const limit = Math.min(Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 50, MAX_CUSTOMERS_LIMIT);
 
   // Fiches archivées : hors de TOUTES les recherches (back-office comme
   // caisse). Elles ne redeviennent visibles que sur demande explicite —
@@ -64,6 +66,20 @@ export async function GET(req: Request) {
       LIMIT $${params.length}`,
     params,
   );
+
+  if (rows.length >= BULK_ACCESS_THRESHOLD) {
+    await audit({
+      organizationId: g.user.organizationId,
+      userId: g.user.id,
+      action: 'customers.bulk_access',
+      entityType: 'customer',
+      ip: getClientIp(req),
+      userAgent: req.headers.get('user-agent'),
+      payload: { count: rows.length, q: q || null, archived: archived || null },
+      severity: 'security',
+    });
+  }
+
   return NextResponse.json({ customers: rows });
 }
 
