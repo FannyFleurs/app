@@ -5,7 +5,10 @@ import { pushWalletUpdateForCustomer } from '@/lib/wallet/notify';
 import { autoSendReceiptIfEnabled } from '@/lib/email/auto-send';
 import { resolveReceiptPrinter, enqueueJob } from './cloudprnt/queue';
 import { buildDrawerKickStarPrnt, STARPRNT_CONTENT_TYPE } from './cloudprnt/receipt-star';
-import { enqueueGiftCardPrint, NoReceiptPrinterError as GiftCardNoPrinter } from './cloudprnt/print-gift-card';
+import {
+  enqueueGiftCardPrint, NoReceiptPrinterError as GiftCardNoPrinter,
+  enqueueGiftCardLabelPrint, NoLabelPrinterError as GiftCardNoLabelPrinter,
+} from './cloudprnt/print-gift-card';
 import { notifyOrderPaidIfNeeded } from '@/lib/orders/notify-paid';
 import { loadPaymentMethodDrawerOverrides } from '@/lib/settings/payment-method-drawer-server';
 
@@ -112,6 +115,17 @@ export async function validateSaleAndNotify(args: {
     } catch (err) {
       // eslint-disable-next-line no-console
       if (!(err instanceof GiftCardNoPrinter)) console.error('[giftcard.print.after_sale]', err);
+    }
+    // Étiquette carte cadeau : EN PLUS du ticket, uniquement si la boutique a
+    // une imprimante étiquettes configurée — aucun repli si absente (à la
+    // différence du ticket, dont l'absence bascule sur un PDF imprimable).
+    try {
+      await enqueueGiftCardLabelPrint({
+        organizationId: args.organizationId, userId: args.userId, giftCardId: gc.id,
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      if (!(err instanceof GiftCardNoLabelPrinter)) console.error('[giftcard.label.print.after_sale]', err);
     }
   }
 
